@@ -1,0 +1,46 @@
+# ResolveAI security design
+
+_Phase 1 package v1.3 · Design for owner review._
+
+Scope is the simulated prototype. Controls implement [PRD NFR-01–05](PRD.md) and the [workflow lifecycle](WORKFLOWS.md).
+
+## Identity and access
+
+Use seeded synthetic users, salted password hashes, short-lived opaque server-side sessions and secure HttpOnly SameSite cookies on hosted access. Persist token hashes only. Rotate on login, support logout revocation, require CSRF tokens and same-origin validation for unsafe methods, rate-limit login, and invalidate or reauthorize existing sessions on grant changes. Never trust a role, queue, user ID or scope asserted by the browser, model, checkpoint or job payload. Separate app, migration and backup privileges. Restrict ingress to the same-origin frontend and egress to the configured provider when enabled.
+
+| Principal | Authoritative grants |
+| --- | --- |
+| Employee | Own tickets and public projections only. May respond to active waits and reopen or cancel own eligible ticket. |
+| Engineer | Current ticket or queue grant; explicit transfer destination and diagnostic tool/target scope where applicable. Unlock review requires Identity investigation scope on the exact target. |
+| Approver | Current ticket visibility plus independent unlock scope for that target. Cannot be the reviewing engineer and cannot alter proposal contents. |
+| Admin | Configuration and knowledge grants and permitted audit/aggregate scopes. An independent grant is needed for ticket content, diagnostics or approval action. Revoking unused approval requires explicit scoped revoke authority. |
+| Workflow service | Narrow runtime principal bound to run, ticket, generation, step and current user/resource scopes. No human approval or discretionary tool policy. |
+| Reconciler | Explicit case and account scope. Can inspect receipts and disposition an existing hold. |
+
+Apply scoped queries before pagination and filter every serialized DTO and export surface. Apply 401 to anonymous requests, 404 to invisible resources, 403 to forbidden actions on visible resources and 409 to stale allowed transitions. Check grants on dispatch, resume, approval and under lock at execution. Clear client caches on identity change or downgrade and revalidate visible views when authorization changes. Sensitive API responses use private, no-store caching. Do not retain them in browser storage.
+
+## Evidence and injection controls
+
+1. Intersect publication state, exact version and section, actor, ticket scope and output audience before ranking. ACLs remain effective if vectors remain indexed.
+2. Treat all untrusted text as delimited data, including tool results. Validate model schema, allowlisted values, resource bindings and policy rules independently. Disable provider-side tools. The model cannot choose arbitrary commands, URLs or identities. A low-confidence, malformed or unsupported outcome falls back to clarification or human review.
+3. Separate employee prompts from internal prompts. Employee generation uses public messages, audience-eligible evidence and approved public diagnostic fields. Never paraphrase staff-only notes or use internal source titles or identifiers as context.
+4. Persist exact dependencies for answers, summaries, drafts, citations and derivative artifacts. Revalidate on cache hit, resume, approval view, history render, citation click and final emission. Use a consistent authorization read for projection and withhold output if policy changed before release. Suppress entire affected artifacts, including derived text, previews and citations, until regenerated using eligible sources. Already delivered content cannot be recalled. Best-effort cleanup of caches and vectors is secondary to authoritative read enforcement.
+5. Restrict audit views to eligible events and approved fields. Redact access tokens, provider keys, raw prompts/passages, internal notes and synthetic secret sentinels from logs and traces. Record IDs and typed outcomes, not provider error bodies. Report unauthorized disclosure as a release-blocking violation.
+
+## Mutation safeguards
+
+Persist the AI draft, engineer submission and approval as separately attributable facts. Bind approval to proposal identity, normalized action digest, target version, evidence and 30-minute expiry. Validate exact match and distinct human identity in the approval transaction. Recheck current scopes, evidence, hold, ticket generation and worker fence at execution. Serialize revocation and cancellation with mutation. Use the unique action key and atomic account update, approval consumption, receipt and audit contract in [Database](DATABASE.md). Return a replay only to currently authorized staff. Never treat an approval state as proof of an effect. Verification and unknown-outcome handling follow [Workflows](WORKFLOWS.md).
+
+## Operating controls and review
+
+Restrict database/backups by role and encrypt hosted transport and backups. Keep secrets outside source control and provider calls synthetic. Rate-limit and bound input lengths, query results, job attempts and provider spend. Sanitize rendered Markdown and disallow unsafe links/embedded HTML. Track retention durations and reset authority before release. Reset only isolated fixture stores with the worker drained or stopped and verify the instance identity. Audit changes to grants and configuration. Test missing and cross-role scope, direct citation access, revoked warm caches, injected text, approval races and receipt replay under AC-03 through AC-07. [Evaluation](EVALUATION.md)
+
+## Intake scope and execution isolation
+
+Employee reports and target hints carry no authorization. Explicit backlog grants scope unassigned Submitted tickets. Validate persisted device ownership, registered service relationship or scoped Identity account binding on the server and revalidate before dispatch. Deny cross-tenant and equivalent out-of-scope direct IDs just as for list access.
+
+Enforce human wait identity, current generation, database deadline and exact proposal digest in the transition transaction. Resolve proposal waits server-side. Dismissed and expired review drafts cannot acquire approval. Revocation of unused authority and execution serialize under the same locks.
+
+Use the approval execution service as the sole runtime account writer. Seed and fault setup run under separate test-only credentials on isolated synthetic databases, with no runtime endpoint or deployed privilege for fixture writes. Block execution for a case hold or any open account hold. Conclusive reconciliation applies to the individual case and releases the account only after all linked cases are clear. Treat receipts as immutable proof of prior commit even when current account state differs. Reconciliation has no write authority over account state.
+
+Apply current authorization and evidence eligibility after recovery. A valid checkout of a checkpoint or pending write confers no grants. Enforce the database fence on all worker persistence paths. [Database](DATABASE.md)

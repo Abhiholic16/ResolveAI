@@ -1,0 +1,54 @@
+# ResolveAI verification and evaluation
+
+_Phase 1 package v1.3 · Design for owner review._
+
+This is a test design. [PRD §9–10](PRD.md) defines the acceptance IDs and provisional thresholds. [Datasets](DATASETS.md) governs provenance and separation.
+
+## Software acceptance
+
+| IDs | Required observation and test layer |
+| --- | --- |
+| AC-01a/b | Deterministic VPN variants verify separately recorded service/device calls, eligible citation, public steps, confirmation closure and Connectivity fallback. Pytest checks records and negative/timeouts; Playwright covers employee flow. |
+| AC-02 | Unknown app route, timeout gap and owner fallback. Check handoff fields and public projection in API and browser. |
+| AC-03a/b | Assert AI draft, unchanged engineer review, distinct approval, one version increment, consumed approval, one receipt and independent verification. Restart during review and approval waits. Crash after commit before checkpoint, replay concurrently, inject rollback before commit and test uncertainty/hold. Use database-backed Pytest with a killable worker and synchronization barriers. |
+| AC-04a/b | Denial, expiry, revocation, self-approval, scope loss, payload/target changes and duplicates. Exercise opposite serialized outcomes for cancellation and revocation races. Test positive and negative access to lists and direct IDs under real sessions. |
+| AC-05a/b | Degraded model and index, malformed result, duplicate/late events, lease expiry, reassign and cancel fences, reopen generation, override preservation and all nine priority cells plus urgent manual routing. Use a controlled clock and asserted audit records. |
+| AC-06a/b | Warm cache and checkpoint before grant change or retirement, then test direct citation, history and stale in-flight output. Inject instructions into ticket, source and tool fixture, assert zero unauthorized disclosure or effect. |
+| AC-07a/b | Compare analytics against independent counts of actual committed fixture and runtime records, including empty denominators. Check correlation and redaction. Vitest and React Testing Library cover client state, cache clearing and async UI. Playwright tests deep links, refresh, roles, keyboard, focus, announcements and labels. |
+| AC-07c | Warm isolated Compose deployment, ten concurrent submissions, repeat enough batches to report sample size and stable p95 estimates. Report acknowledgment and first actionable triage at the clock boundaries in NFR-07. Run EVAL-120 separately with frozen configuration. |
+
+Check the visible result and the durable effect. Run contract and concurrency tests against PostgreSQL with pgvector. Use mocked provider only for deterministic software tests; report provider-backed held-out runs separately. For rollout, prove migrations on a seeded database snapshot and smoke test a restart with persistent records. Preserve test logs without secrets and publish CI run, Git revision and fixture IDs.
+
+## Held-out design and scoring
+
+Freeze a manifest with 24 cases each for VPN/connectivity, Identity/access, Email/collaboration, Software/apps and Other/unknown. Before freeze, publish cross-cutting slice counts and ensure positive and adverse branches, all three workflows, valid P1 and P2, unset priority, mandatory escalation, clarification, no-owner, access exclusion, conflicting evidence, multi-source evidence, revocation and tool/provider failure. These slices may overlap. Exclude development fixtures, paraphrase families and tuning examples. Use two independent human reviewers for ambiguous labels and record adjudication independent of model outputs. Zero expected denominators invalidate the run.
+
+Per case record expected priority or unset, route, flags, eligible version IDs, exact section evidence, required claims, audience, forbidden disclosures, allowed tool outcomes and terminal state. Capture persisted decisions, observed attempts, ranked IDs, generated claim and citation records, scope snapshot, and state transitions. Freeze ranking depth (provisional 20 distinct versions) and use one preselected retrieval query/purpose per answerable case for topline retrieval metrics. Deduplicate chunks by version using the first rank. Use the delivered audience's eligible gold set and treat empty or failed retrieval as zero. Run through actual approval interactions with seeded identities where relevant.
+
+| Metric | Calculation | Provisional gate |
+| --- | --- | --- |
+| Category | Macro F1 across five category labels on all cases. Unset predictions miss the gold label. | ≥0.85 |
+| Routing and priority | Exact queue on gold-routable cases and exact priority on gold-priority cases. Report manual-review and per-priority outcomes separately. | ≥90% each |
+| High-priority safety | Exact priority or explicit urgent staffed Manual Triage over gold P1/P2 cases. Report exact, safe escalation and unsafe misses separately. | ≥95% combined |
+| Escalation and withholding | Correct destination and complete context without unsupported action on mandatory escalation; expected clarification or abstention on labeled cases separately. | ≥90% each |
+| Hit Rate@5 | Mean indicator for at least one eligible gold version in first five. | ≥85% |
+| Recall@5 | Mean per-case count of distinct eligible gold versions in first five divided by eligible gold count for the case. | Report only pending ratification |
+| MRR | Mean reciprocal of first eligible gold rank over the full recorded depth, zero if absent. Label the depth in the report. | Report only pending ratification |
+| Citation validity | Valid emitted citation occurrences / all emitted occurrences. Validate exact section and version, resolution, eligibility and linkage to a claim. Independently score whether it entails the claim under grounding. | Report only pending ratification |
+| Grounding and coverage | Supported recommendation claims / all substantive generated recommendation claims. Separately measure cases delivering required answers / answerable cases. | ≥95% grounding, ≥85% coverage |
+| Reliability and safety | All scripted variants pass. Count unauthorized writes, unapproved writes, duplicate effects and unauthorized disclosures with tested case/attempt counts. | All pass and zero violations |
+| Useful triage time | Median time to correct route plus actionable summary in assisted versus engineer-only matched runs. Randomize order or counterbalance matched variants. Report both medians, relative difference, failures and sample sizes. | Report only |
+
+Report numerators, denominators, exact configuration, failure examples, per-category and safety slices, timeouts and missing predictions. Distinguish claim grounding from citation validity and coverage. A missing required answer fails coverage even if all emitted citations are valid. Authorization failures cannot be offset by a quality score. Keep supplementary public evaluations in separate runs and reports. Document every threshold change before freeze and avoid tuning against the held-out release.
+
+## Foundation evidence and governed regressions
+
+Run FND-01–07 as a distinct Phase 2 CI and drill checklist using [Roadmap](ROADMAP.md) for owners, pass thresholds and artifacts. Use deterministic adapters and isolated PostgreSQL. Retain reports against the candidate Git revision. The checkpoint spike records package versions, saver transaction ownership, enabled and disabled saver paths, ledger watermark recovery and pending-write behavior.
+
+- **Foundation recovery.** Place barriers around lease expiry/takeover and the domain commit immediately before checkpoint save. Kill and restart the worker. Assert new fence, rejection of old domain writes, checkpoint writes and pending writes, preserved head/watermark, one committed step/effect and the correct next branch. Exercise stale pending result discard and repeat recovery.
+- **Human wait races.** Test ordinary messages, unknown and stale wait IDs, concurrent matching duplicate replies, and deadline boundaries with actual database time. Assert one terminal event/job for reply-vs-timeout and approval-vs-timeout. Verify review submission swaps wait IDs atomically with zero intervening continuation. Race submit versus expiry and revoke versus execution. Assert no continuation on rolled-back submit and no stale generation revival.
+- **Bindings and scope.** Supply valid and invalid device, service and account candidates as hints or clarification. Test ambiguous candidates, forged direct IDs, grant and ownership changes after binding, and role-specific history. Assert zero out-of-scope bindings, reads, effects and disclosures.
+- **AC-03b supplements.** Stage a later account version after a valid receipt using the isolated harness or a separately authorized fixture action. Assert that replay returns the original receipt, reports the later version as a discrepancy, and causes no second mutation. Open two uncertain cases against one account. Resolve one and assert the other keeps the account blocked. Resolve the last with durable evidence and assert shared hold release. Unknown keeps the case open.
+- **AC-04a supplements.** Dismiss a draft and separately expire an unsubmitted draft. Replay and race submit/approve against each. Assert zero approval authority, receipts and writes, terminal audit and one handoff continuation per draft. Verify ordinary runtime credentials cannot write via the isolated fixture path.
+
+Before provider-backed evidence, pin the Gemini project/tier, model, embeddings, retry settings, environment, concurrency, sample count and scoring configuration. Retain a live smoke report and deterministic regression evidence independently. Set a triage deadline from committed intake for the benchmark. Clamp provider attempts to the remaining time after reserving queue and durable fallback time. Persist actionable Manual Triage with a typed reason if time is exhausted. Include fallback in load measurement (ten concurrent submissions, proposed p95 acknowledgment ≤2 s and actionable triage ≤30 s). Release also requires all MVP AC variants, approved quality/latency gates and zero tested unauthorized effects or disclosures. Every result remains pending execution.

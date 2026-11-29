@@ -1,0 +1,31 @@
+# ResolveAI datasets and provenance
+
+_Phase 1 package v1.3 · Design for owner review._
+
+[PRD](PRD.md) requires synthetic-first data. [Evaluation](EVALUATION.md) defines the 120-case suite and scoring.
+
+## Dataset boundaries
+
+| Partition | Purpose and intake |
+| --- | --- |
+| Demo and development | Editable fictional employees, teams, services, accounts, devices, tickets, knowledge and fault switches. Includes WF-01 through WF-03 and the AC variants. Keep seeded fixture IDs stable per version. |
+| Held-out core | 120 independently reviewed synthetic cases, 24 primary cases per category. Separate identities, scenario families and paraphrase groups from tuning fixtures. Freeze corpus, fixtures, rubric and labels as a versioned release. |
+| Supplementary public evaluation | Optional offline evaluation with reviewed public sources and explicit applicable license. Run and report separately. Keep outside the product corpus, simulator, core suite and tuning inputs. |
+
+Do not import enterprise records, support dumps, credentials, real staff info or unreviewed scraped text. Use reserved example addresses, fictional names and recognizable synthetic markers. Generate runbooks with stable section IDs and explicit scopes and write facts that can be verified against simulator records. Include decoys, stale versions, cross-audience restrictions, timeouts and injection attempts. Keep a synthetic answerable slice and an abstention slice. Cover both one and multiple eligible gold versions. Ensure fault variants can be reproduced independently of external providers.
+
+## Provenance and promotion
+
+Each corpus release manifest records dataset ID/version, partition, author or origin URL, creation or acquisition date, license and rights notes, checksum, permitted uses, processing lineage, redaction notes, reviewer and disposition. Synthetic entries additionally link scenario generator and seed or manual authoring record. Case records include case ID, scenario family, category, fixture IDs, role and scope, expected actions and states, and separate gold labels. Source metadata maps source IDs to version, owner, audience, sections, admissible uses and indexing profile.
+
+For a candidate public source, verify license at the item level and compatibility with local analysis and any redistribution or provider processing. Record attribution, copyright notices and restrictions. Review for personally identifiable information, security-sensitive material, hidden prompts and contamination against the core suite. Quarantine until reviewed. Reject ambiguous provenance, rights, or data safety. Use licensed transformed subsets only under documented terms. Report dataset limitations and keep derived outputs traceable to their version. No public dataset is selected for Phase 1.
+
+## Fixture operations
+
+Seed deterministic users, queue grants, registered service map, synthetic targets and knowledge states. Use explicit scenario setup/fault switches in isolated test environments and a controllable clock. Record hashes for case labels, fixture, corpus and policy snapshots. Reset only after checking environment identity and draining or stopping the worker. Test identities and labels remain accessible only to authorized evaluators during held-out runs. Label changes after freeze require a version bump and documented adjudication.
+
+## Foundation and governed fault fixtures
+
+Maintain small, repeatable foundation fixtures outside the 120-case held-out core. Include two tenant scopes or an equivalent cross-scope setup, an unassigned intake backlog and its explicit grant, known and unauthorized target candidates, and provider-down configuration. Supply controllable database-time barriers for waits, takeover and restart tests.
+
+For governed tests use synthetic locked accounts, linked independent cases and a test-only harness with isolated database and credentials. Stage an intervening governed change in an isolated run or increment a target version through the privileged test harness under the account lock. Cover both stale targets before execution and a later target version after an immutable receipt. Runtime credentials cannot invoke fixture state writes. Keep provenance, seed version, expected transitions and reset steps with fixture evidence. [Evaluation](EVALUATION.md)

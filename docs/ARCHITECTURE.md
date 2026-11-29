@@ -1,0 +1,58 @@
+# ResolveAI architecture
+
+_Phase 1 package v1.3 · Design for owner review._
+
+Design baseline, Phase 1. [Product requirements](PRD.md) govern scope and IDs.
+
+## Runtime and module boundaries
+
+```text
+Browser → same-origin frontend and /api/v1 → FastAPI modular monolith
+                                                   ↕
+                                              PostgreSQL + pgvector
+                                                   ↕
+                                           persistent worker process
+                                             ↙            ↘
+                                      LangGraph       provider adapter
+```
+
+The web API and worker run the same Python application image with different entry points. The worker polls PostgreSQL for jobs and owns graph invocation, indexing and recovery. The simulator is a Python module with PostgreSQL tables in the same database. Its only writes to synthetic accounts go through the approval execution service. Postgres is the durable authority for all operational state.
+
+| Module | Owns and exposes |
+| --- | --- |
+| Web | React/Vite, TypeScript, Tailwind, React Router and TanStack Query. Employee intake and history, engineer queue and case, approver inbox and exact review, and authorized knowledge and operations views. |
+| Identity and policy | Sessions, organization, queue, ticket, evidence, diagnostic and approval checks. Shared by API and worker. Returns filtered projections as well as allow/deny decisions. |
+| Tickets and triage | Intake, conversation, assignments, lifecycle, deterministic priority and queue resolution, override persistence and handoff. |
+| Knowledge | Ingest, version, index, publish, retire and authorize sources. Builds audience-scoped retrieval and evidence references. |
+| Workflow and jobs | One LangGraph, typed state and budgets, event-driven continuation, PostgreSQL leases and checkpoints. No direct domain writes from graph nodes. |
+| Simulator and tool registry | Validated read adapters and one governed account mutation entry point. Synthetic runtime records live in PostgreSQL. Fault-state writes require an isolated test harness and separate privileges. |
+| Approvals and receipts | AI draft storage, engineer review, independent approval, execution, verification and reconciliation. Exposes services, not generic tool execution. |
+| Audit and operations | Append-only correlated events, scoped diagnostics and record-based aggregate queries. |
+
+Domain services own transactions and are shared between HTTP handlers and worker nodes. Pydantic validates external inputs and model outputs. SQLAlchemy repositories own persistence queries. Alembic owns schema and extension changes. Infrastructure adapters depend on domain interfaces. Feature modules call published services, with ticket and authorization transactions coordinated at the application layer. UI routes use typed DTOs and refetch durable state using bounded polling while work is outstanding. Ticket reads and manual actions stay available when inference, indexing or simulated diagnostics are degraded.
+
+## Data paths
+
+1. Intake runs a short transaction that creates the ticket, first audit event, run and queued job. The UI acknowledges the committed reference immediately, including with AI disabled. The transaction persists reported impact separately from null verified triage, policy and queue fields. The backend subsequently resolves hints to eligible typed bindings.
+2. A worker claims a job with a lease and fencing token, loads the run and current generation, and checks authorization. LangGraph checkpoints use run UUID as thread ID. The domain and step ledger decide whether to reuse a result, schedule a continuation or stop. See [Workflows](WORKFLOWS.md) and [Database](DATABASE.md).
+3. Knowledge ingestion accepts synthetic content from authorized admins, records provenance, splits by section and computes embeddings with a pinned configuration. The indexing job can retry per version. Publication requires complete embeddings. Retrieval materializes eligible chunks for the actual audience and scope, ranks that set by pgvector distance with a stable tie breaker, and deduplicates version ranks for evaluation. The application owns this custom RAG pipeline. Use exact filtered search at prototype scale. Keep ACL and publication checks authoritative on every read, including if indexing is behind.
+4. Employee generation and UI delivery use their own authorized evidence projection and public-safe diagnostic fields. Staff evidence and conversation remain separate. Response assembly carries dependency references and revalidates them immediately before emission.
+5. Account unlock flows from AI diagnosis to immutable draft, engineer submission, independent approval, transactional simulator write, and an independent read. Reconciliation can proceed outside graph budgets only to ascertain a prior outcome. Details in [Security](SECURITY.md).
+
+## Provider and deployment
+
+Gemini is the intended provider. Bind generation and embeddings through distinct adapters with typed errors, disabled implicit retries and explicit timeouts. During the provider spike verify an actual project's available stable generation and embedding models, supported output schemas, embedding dimension, timeout behavior, data terms, rate limits and cost. Pin project tier and model identifiers plus prompt, embedding and policy versions in release evidence. Deterministic fixture adapters remain selectable without credentials. [Google Gemini API documentation](https://ai.google.dev/gemini-api/docs) · [Google pricing and data-use table](https://ai.google.dev/gemini-api/docs/pricing)
+
+Compose runs the frontend, API, worker and PostgreSQL with a named database volume. A one-shot Alembic task runs before API and worker readiness. An explicit isolated seed operation populates roles, grants, fixtures and the demo corpus. Bind only the frontend locally by default. Use same-origin reverse proxy for hosted demos and encrypted transport. Require backup/restore and restart smoke checks with isolated synthetic data before release. Keep secrets out of images and GitHub Actions output. Readiness checks database/schema availability without requiring live Gemini. Report worker heartbeat and backlog separately. Avoid microservices, Kubernetes, external broker and extra agents. Defer Langfuse until retention and redaction review.
+
+## Operational read models
+
+Display UTC half-open date ranges and explicit scope. Filter to eligible tickets or authorized aggregate scope before counts. Volume groups tickets created in range by stored category, effective priority and queue at intake cohort reporting time (label current values and show Unclassified/Unset/Unassigned buckets). Resolutions and escalations count distinct tickets with the corresponding events in range. For tickets created in range, override, clarification and reopen rates divide distinct eligible cohort tickets with an event inside that interval by the eligible cohort count. Approval wait measures decision timestamp minus submission timestamp for approved or rejected approvals decided in range, reporting count and median. Job failure and retry rates use distinct jobs created in range and terminal Failed or any retry scheduled by range end, respectively. Return numerator, denominator and null for rates with empty denominators. Diagnostics join IDs, status, typed sanitized failures, attempts and timestamps only as authorized. All calculations use stored records, including for demos. Analytics reads run under a single consistent database snapshot. [API](API.md) · [Evaluation](EVALUATION.md)
+
+## Engineering foundation boundaries
+
+Separate web routes and feature modules, API schemas and routers, domain services, persistence and migrations, worker/graph adapters, simulator and curated fixtures, tests, and documentation. Keep role and audience policy in shared backend authorization. Document typed environment settings and local fixture mode. Validate required settings at startup and inject secrets through environment or deployment secret storage.
+
+Use PostgreSQL domain state and the committed-step ledger as authority. The graph worker rebuilds stale projections from the ledger before running nodes. Every saver and pending-write operation uses the fence transaction described in [Database](DATABASE.md). Phase 2 verifies that boundary before adding AI-enabled workflow paths.
+
+Foundation routes include sign-in, employee intake and history/detail, and scoped staff queue/detail. Restore route state from authorized server reads after refresh. Include loading, empty, error and validation states with visible focus and status announcements. [Roadmap](ROADMAP.md)

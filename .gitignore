@@ -1,0 +1,23 @@
+# Local settings and secrets
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Node.js and build output
+node_modules/
+dist/
+build/
+coverage/
+
+# OS and local tooling
+.DS_Store
+Thumbs.db
