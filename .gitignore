@@ -21,3 +21,7 @@ coverage/
 # OS and local tooling
 .DS_Store
 Thumbs.db
+
+# Browser test output
+frontend/test-results/
+frontend/playwright-report/

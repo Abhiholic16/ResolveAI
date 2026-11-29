@@ -58,3 +58,7 @@ Phase 2 must pin and exercise the LangGraph saver integration with real PostgreS
 ## Phase 2.2 migration baseline
 
 Revision `0001_enable_vector` enables the `vector` extension and records the schema revision. Its downgrade retains the extension because a database may have enabled it independently. Domain tables and separate runtime, migration and backup privileges remain future foundation work. Local Compose uses the initialized PostgreSQL role for migration and the readiness probe.
+
+## Phase 2.3 schema checkpoint
+
+Alembic `0002_auth` adds organizations, users, queues, grants, sessions, and PostgreSQL-backed login counters. The migration is additive from `0001_enable_vector`. User login and queue slugs are unique per organization. Grants use tenant-qualified user and queue foreign keys, capability/scope checks, a uniqueness constraint that treats null scope as a value, and validity and revocation timestamps. Session rows contain a SHA-256 digest of a random token and expiry and revocation timestamps. Fixture reruns preserve existing identities and grants. The organization-level write guard, service routes, and audited grant administration are deferred with the related domain writes.

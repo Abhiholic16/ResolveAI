@@ -80,3 +80,9 @@ These public probes return allowlisted status values and carry `X-Request-ID` an
 | --- | --- | --- |
 | GET /api/v1/health | 200 with `{"status":"ok"}` | Running API process |
 | GET /api/v1/ready | 200 with `{"status":"ready"}`, or 503 with `{"status":"unavailable"}` | Reachable PostgreSQL, current Alembic heads and installed vector extension |
+
+## Phase 2.3 session and workspace contract
+
+`POST /api/v1/session` expects `login` and `password`. The local prototype resolves normalized login identifiers in the configured organization. Session POST and GET return `actor` (`id`, `organization_id`, `display_name`, `role`), `grants` (each with `capability`, `queue_id`, `queue_name`), and `csrf_token`. The opaque session ID travels in the cookie. POST requires the exact configured Origin and `X-CSRF-Token: login` as a pre-session custom header. DELETE requires the same Origin and the returned session-bound token in `X-CSRF-Token`. Missing or invalid sessions return 401. Responses are no-store.
+
+Workspace projections are available at `GET /api/v1/workspace/queues`, `GET /api/v1/workspace/queues/{queue_id}`, `GET /api/v1/workspace/approvals`, and `GET /api/v1/workspace/operations`. These expose the eligible queue grants, approval scopes, or operations capability respectively. The first and third return arrays of grants. Direct queue reads return a single grant or 404 and never expose an ungranted queue. Collection access without the requisite role or grant returns 403. These projections contain scope metadata. Ticket, approval decision, jobs, and audit APIs are later work.

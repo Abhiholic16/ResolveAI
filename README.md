@@ -1,10 +1,10 @@
 # ResolveAI
 
-ResolveAI is an IT support workspace. Phase 2.2 adds the application shell, operational endpoints, database migration, and local build and test workflow. The Tickets page previews the location of future ticket intake and history. See the [Phase 1 requirements](docs/PRD.md) and [remaining foundation gates](docs/ROADMAP.md#phase-2-foundation-exit).
+ResolveAI is an IT support workspace. Phase 2.3 adds sign-in and scoped employee, engineer, approval review, and operations views to the Phase 2.2 application. See the [Phase 1 requirements](docs/PRD.md) and [foundation gates](docs/ROADMAP.md#phase-2-foundation-exit).
 
 ## Start on Windows
 
-Start Docker Desktop in Linux container mode. Open a new PowerShell window in the repository and run:
+Start Docker Desktop in Linux container mode and open PowerShell in the repository. On first setup, copy the settings template and fill in `POSTGRES_PASSWORD` with a private local password. Reuse the original database settings for an existing volume.
 
 ```powershell
 docker version
@@ -13,40 +13,72 @@ Copy-Item .env.example .env
 notepad .env
 ```
 
-Use the copy step on first setup. Fill in `POSTGRES_PASSWORD` with a new local password. A random hex value is convenient for Compose. Keep the same database name, user, and password when using an existing volume. Compose injects these values into the backend and database containers. The web build receives none of them.
-
 ```powershell
 docker compose config --quiet
 docker compose up --build -d --wait --wait-timeout 120
 docker compose ps -a
 ```
 
-Open [the workspace](http://127.0.0.1:8080/) or load [Tickets](http://127.0.0.1:8080/tickets) and [System status](http://127.0.0.1:8080/status) directly. Refreshing either route should keep you on that page. By default, only the frontend port is published and it is bound to the local machine. This stack is for local development.
+Open [Sign in](http://127.0.0.1:8080/login) or [System status](http://127.0.0.1:8080/status). Only the frontend port is published, bound to the local machine. Use exactly the browser origin configured for authentication.
 
-## Verify the stack
+## Seed and sign in to the local demo
+
+The normal startup never creates accounts. Choose a unique demo-only password of 16â€“256 characters and save it privately in a password manager. Enter it when prompted below. Docker temporarily passes it to a one-shot seed container. The command prints only a completion message.
+
+```powershell
+$demoPassword = Read-Host 'New local synthetic demo password' -AsSecureString
+$env:DEMO_SEED_PASSWORD = [System.Net.NetworkCredential]::new('', $demoPassword).Password
+try {
+    docker compose run --pull never --rm --no-deps -T -e DEMO_SEED_PASSWORD api python -m app.seed_demo
+} finally {
+    Remove-Item Env:DEMO_SEED_PASSWORD
+    $demoPassword.Dispose()
+}
+```
+
+Sign in with one of the following identifiers and the password you supplied. Sign out between roles.
+
+| Login | Workspace areas |
+| --- | --- |
+| `employee` | [My tickets](http://127.0.0.1:8080/tickets) |
+| `engineer` | [Support queues](http://127.0.0.1:8080/queues) for Manual Triage and Identity |
+| `approver` | Identity support queue and [approval review](http://127.0.0.1:8080/approvals) |
+| `admin` | [Operations](http://127.0.0.1:8080/operations) and live readiness |
+
+Rerun the same command to verify idempotency. Existing identities, hashes, and grants stay as stored, including revocations. The originally seeded password remains valid for those identities. If it is lost, use a new isolated demo project and volume. Leave the existing project intact.
+
+## Verify migrations and services
 
 ```powershell
 curl.exe -fsS http://127.0.0.1:8080/api/v1/health
 curl.exe -fsS http://127.0.0.1:8080/api/v1/ready
-docker compose run --rm --no-deps migrate
+docker compose run --pull never --rm --no-deps migrate
 docker compose exec -T db psql -U resolveai -d resolveai -c "SELECT version_num FROM alembic_version"
 docker compose exec -T db psql -U resolveai -d resolveai -c "SELECT extversion FROM pg_extension WHERE extname = 'vector'"
+docker compose exec -T db psql -U resolveai -d resolveai -c "SELECT '[1,2,3]'::vector <-> '[1,2,3]'::vector"
+docker compose logs --tail=30 db migrate api frontend
 ```
 
-Liveness returns `{"status":"ok"}`. Readiness returns `{"status":"ready"}` once PostgreSQL is reachable, Alembic matches the code's migration head, and pgvector is installed. Otherwise it returns HTTP 503 with `{"status":"unavailable"}`. Both endpoints are reachable through the frontend's origin. The initial revision is `0001_enable_vector`. Substitute your database name and user in the SQL commands if you changed them.
+Alembic adds the authentication tables at `0002_auth`, after `0001_enable_vector`. The one-shot migration should exit with status 0. Liveness returns `{"status":"ok"}`. Readiness returns `{"status":"ready"}` when PostgreSQL, the current migration head, and pgvector are available and HTTP 503 otherwise. Substitute your database name and user in SQL commands if you changed them. `docker compose stop` pauses the stack and preserves the named PostgreSQL volume.
 
-Compose waits for PostgreSQL to accept connections, runs Alembic once, then starts FastAPI after the migration exits successfully. The frontend waits for the API readiness check. PostgreSQL stores its files in the `resolveai_postgres_data` named volume. Use `docker compose stop` to pause the stack while keeping the containers and data.
+## Configuration
 
-## Run tests locally
+| Setting | Behavior |
+| --- | --- |
+| `RESOLVEAI_PORT` | Local frontend port. Defaults to 8080. |
+| `AUTH_ORIGIN` | Exact browser origin including scheme and nondefault port, with no trailing slash. Local Compose defaults to `http://127.0.0.1:<RESOLVEAI_PORT>`. |
+| `AUTH_LOCAL_HTTP` | Local Compose explicitly enables loopback HTTP. The standalone API defaults to disabled. Set this to `false` for HTTPS deployments. |
+| `AUTH_ORGANIZATION` | Organization slug for login lookup. Local demo seeding requires `resolveai-demo` and a loopback HTTP origin. |
+| `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | Local database credentials passed to the backend and PostgreSQL. The web build receives none of them. |
 
-Use Python 3.13 and Node.js 22.12 or later in the Node 22 series.
+A hosted deployment needs its actual HTTPS origin, TLS at the reverse proxy, `AUTH_LOCAL_HTTP=false`, privately provisioned identities and grants, and database privileges appropriate to each service. The supplied Compose configuration is for local use. The demo accounts share a caller-chosen password solely for isolated synthetic use. The seed command is disabled outside the local demo configuration.
+
+## Run tests
+
+Use Python 3.13 and Node.js 22.12 or later in the Node 22 series. To run Pytest with the PostgreSQL integration cases, start Compose and run this from the repository root. The tests create and drop only their randomly named test database. The PostgreSQL test role needs database creation privileges.
 
 ```powershell
-Push-Location backend
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements-test.txt
-.\.venv\Scripts\python.exe -m pytest
-Pop-Location
+docker compose run --pull never --rm --no-deps -T --user root -e RUN_POSTGRES_AUTH_TESTS=1 -v "${PWD}/backend:/tests:ro" api sh -c "pip -q install -r /tests/requirements-test.txt && cd /tests && python -m pytest -p no:cacheprovider"
 
 Push-Location frontend
 npm.cmd ci
@@ -55,24 +87,37 @@ npm.cmd run build
 Pop-Location
 ```
 
-Pytest checks the endpoint contracts and database failure handling. Vitest and React Testing Library exercise routing, keyboard focus, loading, readiness, and retry. GitHub Actions adds a real Compose build, migration replay, a SQL vector operation, API proxy checks, and a direct page request. For frontend development, `npm.cmd run dev` uses Vite's proxy to a backend at `127.0.0.1:8000`. The Compose path serves the built frontend with Nginx on port 8080.
+For browser smoke tests, seed an isolated demo stack using the procedure above. Set `DEMO_BASE_URL` if it uses a port other than 8080. Run from the seeded stack's repository with its demo password. This suite uses Edge when available. To use Chromium, omit `DEMO_BROWSER_CHANNEL` and run `npx.cmd playwright install chromium` from `frontend` first.
+
+```powershell
+$env:DEMO_BROWSER_CHANNEL = 'msedge'
+$demoPassword = Read-Host 'Password used to seed the synthetic demo' -AsSecureString
+$env:DEMO_SEED_PASSWORD = [System.Net.NetworkCredential]::new('', $demoPassword).Password
+Push-Location frontend
+try {
+    npx.cmd playwright test
+} finally {
+    Pop-Location
+    Remove-Item Env:DEMO_SEED_PASSWORD
+    $demoPassword.Dispose()
+}
+```
+
+To keep smoke tests separate from your normal stack, set `$env:RESOLVEAI_PORT='8083'` and `$env:DEMO_BASE_URL='http://127.0.0.1:8083'` in a separate terminal, then use `docker compose -p resolveai-auth-smoke` for the startup and seed commands. If you have overridden `AUTH_ORIGIN`, set it to the same smoke-test origin in that terminal. Rapid reruns may hit the five-minute per-login throttle. Allow the window to elapse.
 
 ## Troubleshooting
 
 | Symptom | What to check |
 | --- | --- |
-| `docker` is unrecognized | Open a new PowerShell window after installing Docker Desktop. If needed, add Docker Desktop’s `resources\bin` directory to the current PowerShell window’s PATH. User installs may place it under `%LOCALAPPDATA%\Programs\DockerDesktop`. |
-| Docker has a client but no server | Open Docker Desktop, wait for its engine to start, then rerun `docker version`. |
-| Build reports insufficient space | Check the drive holding Docker Desktop’s disk image as well as the project drive. Free space or move Docker storage using Docker Desktop settings before retrying. Preserve the database volume. |
-| Port 8080 is taken | Set `RESOLVEAI_PORT=8081` in `.env`, run Compose again, and use port 8081 in your browser. |
-| Migration exited with code 0 | This is the expected result for the one-shot migration. For a nonzero exit, run `docker compose logs --tail=50 db migrate api`. |
-| Database credentials were changed after first boot | PostgreSQL initializes its credentials when the volume is created. Restore the original local values or deliberately change the role password in PostgreSQL and update the API configuration to match. |
-| Status is unavailable or the browser returns a gateway error | Check `docker compose ps -a` and `docker compose logs --tail=50 db migrate api frontend`. Readiness requires the schema head and pgvector as well as the database connection. |
+| Docker or its credential helper is unrecognized | For a per-user Docker Desktop install run `$env:Path = "$env:LOCALAPPDATA/Programs/DockerDesktop/resources/bin;$env:Path"` in the current terminal. |
+| Docker has a client but no server | Start Docker Desktop and rerun `docker version` after its engine starts. |
+| Sign-in reports an invalid origin | Compare the exact browser address with `AUTH_ORIGIN`. `localhost` and `127.0.0.1` are distinct origins. |
+| Sign-in reports too many attempts | Allow the login window to elapse. The database permits five attempts per identifier per five minutes and 60 across the instance per minute. |
+| Correct demo password is rejected after a rerun | Use the password originally seeded into that volume. The seed preserves existing hashes. |
+| Readiness is unavailable | Check `docker compose ps -a` and the service logs. Keep PostgreSQL credentials aligned with the existing volume. |
 
-## How the pieces fit
+## How authentication works
 
-React renders the workspace, TypeScript checks its data shapes, Tailwind supplies styling utilities, and React Router selects the view from the URL. Vite turns frontend source into files that Nginx can serve. TanStack Query manages service status requests and their loading, error, and retry states.
+The API uses Argon2id to check a salted password hash. A successful login creates a random session ID and invalidates the session presented with the login request. The browser receives an HttpOnly SameSite cookie. PostgreSQL keeps only a hash of the session ID, with an eight-hour expiry. HTTPS origins also receive the Secure cookie flag. Unsafe requests require the configured origin. Login requires a custom request header, and authenticated writes require the CSRF token returned by the API for that specific session.
 
-FastAPI handles HTTP requests. Pydantic checks configuration and defines response shapes. SQLAlchemy manages database connections through Psycopg, the PostgreSQL driver. Alembic applies numbered database changes, including enabling pgvector so PostgreSQL can store and compare vectors in later work. Docker Compose starts these parts together. Nginx serves the web page and forwards `/api/` requests to FastAPI, so the browser uses one address for both.
-
-Authentication, ticket persistence and lifecycle, workers, LangGraph, Gemini, and retrieval are later work. The seven foundation gates remain in the [roadmap](docs/ROADMAP.md#phase-2-foundation-exit).
+FastAPI reads current role and grant records on each protected request. The UI uses the session response to show appropriate routes, rechecks on focus and periodically, and clears workspace query data when identity or grants change. Logout revokes the session in PostgreSQL and expires the cookie. The role views show scope and real readiness. Ticket persistence, assignment, approval decisions, audit views, worker execution, providers, and retrieval remain later work. Hosted readiness also requires separate database privileges and a retention policy for session and throttle records. See the [Phase 2.3 checkpoint](docs/ROADMAP.md#phase-23-authentication-and-workspace-checkpoint).

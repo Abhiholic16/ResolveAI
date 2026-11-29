@@ -5,11 +5,14 @@ from typing import Literal
 from uuid import uuid4
 
 from fastapi import FastAPI, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.database import DatabaseReadiness, make_engine
 from app.settings import Settings
+from app.session_api import AuthError, router, validate_unsafe_request
 
 logger = logging.getLogger(__name__)
 
@@ -25,21 +28,47 @@ class Readiness(BaseModel):
 def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        engine = make_engine(settings or Settings())
+        app.state.settings = settings or Settings()
+        engine = make_engine(app.state.settings)
+        app.state.engine = engine
         try:
             app.state.database = DatabaseReadiness(engine)
             yield
         finally:
             engine.dispose()
 
-    app = FastAPI(title="ResolveAI", version="0.2.2", lifespan=lifespan)
+    app = FastAPI(title="ResolveAI", version="0.2.3", lifespan=lifespan)
+
+    app.include_router(router)
+
+    @app.exception_handler(AuthError)
+    async def auth_error(request: Request, error: AuthError) -> JSONResponse:
+        return JSONResponse(
+            {"code": error.code, "message": error.message, "request_id": request.state.request_id},
+            status_code=error.status,
+        )
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_input(request: Request, error: RequestValidationError) -> JSONResponse:
+        return await auth_error(request, AuthError(422, "invalid_input", "Check the submitted fields."))
+
+    @app.exception_handler(SQLAlchemyError)
+    async def store_unavailable(request: Request, error: SQLAlchemyError) -> JSONResponse:
+        logger.warning("Request storage failed (%s)", type(error).__name__)
+        return await auth_error(request, AuthError(503, "storage_unavailable", "Service temporarily unavailable."))
 
     @app.middleware("http")
     async def request_metadata(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
-        response = await call_next(request)
-        response.headers["X-Request-ID"] = str(uuid4())
+        request.state.request_id = str(uuid4())
+        try:
+            if request.url.path.startswith("/api/") and request.method not in {"GET", "HEAD", "OPTIONS"}:
+                validate_unsafe_request(request)
+            response = await call_next(request)
+        except AuthError as error:
+            response = await auth_error(request, error)
+        response.headers["X-Request-ID"] = request.state.request_id
         response.headers["Cache-Control"] = "no-store"
         return response
 

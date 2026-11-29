@@ -1,9 +1,12 @@
 name: resolveai
 
 x-backend: &backend
-  image: resolveai-backend:phase-2.2
+  image: resolveai-backend:phase-2.3
   environment:
     POSTGRES_HOST: db
+    AUTH_ORIGIN: ${AUTH_ORIGIN:-http://127.0.0.1:${RESOLVEAI_PORT:-8080}}
+    AUTH_LOCAL_HTTP: ${AUTH_LOCAL_HTTP:-true}
+    AUTH_ORGANIZATION: ${AUTH_ORGANIZATION:-resolveai-demo}
     POSTGRES_DB: ${POSTGRES_DB:-resolveai}
     POSTGRES_USER: ${POSTGRES_USER:-resolveai}
     POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}

@@ -1,4 +1,6 @@
-from pydantic import Field, SecretStr
+from urllib.parse import urlsplit
+
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings
 from sqlalchemy import URL
 
@@ -9,6 +11,23 @@ class Settings(BaseSettings):
     postgres_db: str = Field(default="resolveai", min_length=1)
     postgres_user: str = Field(default="resolveai", min_length=1)
     postgres_password: SecretStr = Field(min_length=1)
+
+    auth_origin: str = "https://localhost"
+    auth_local_http: bool = False
+    auth_organization: str = "resolveai-demo"
+
+    @model_validator(mode="after")
+    def validate_auth_origin(self):
+        origin = urlsplit(self.auth_origin)
+        if (not origin.hostname or origin.username or origin.password or
+                self.auth_origin != f"{origin.scheme}://{origin.netloc}"):
+            raise ValueError("AUTH_ORIGIN must be a bare origin")
+        if origin.scheme == "https":
+            return self
+        if (self.auth_local_http and origin.scheme == "http" and
+                origin.hostname in {"localhost", "127.0.0.1", "::1"}):
+            return self
+        raise ValueError("AUTH_ORIGIN must use HTTPS or explicitly enabled loopback HTTP")
 
     @property
     def database_url(self) -> URL:

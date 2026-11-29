@@ -66,3 +66,9 @@ At each implementation milestone record a focused Git checkpoint, updated contra
 The application slice contributes Compose startup and migration verification to FND-01 and shell routing, refresh, focus and status announcements to FND-07 and AC-07b. The seven gate definitions above still apply. FND-01 still needs the worker, synthetic seed and hosted CI evidence. FND-07 still needs sign-in, employee and scoped staff workflows and the corresponding accessibility checks. FND-02 through FND-06 remain open.
 
 Learning note. Liveness answers whether FastAPI can respond. Readiness also verifies PostgreSQL and schema state, so the browser can distinguish a running API from a platform that can serve database-backed requests.
+
+## Phase 2.3 authentication and workspace checkpoint
+
+This slice implements the session boundary for NFR-01–02, the local identity and grant seed portion of FR-13, and role-specific signed-in navigation for FR-03, NFR-06 and AC-07b. It exercises the workspace projection subset of AC-04b. FND-01 gains migration and additive seed replay, with the worker and hosted CI evidence outstanding. FND-03 gains anonymous, role, current grant and direct queue checks. Ticket, message, run, audit and target authorization evidence is outstanding. FND-07 gains sign-in and role workspace deep links, refresh, history, keyboard and mobile evidence. Ticket intake, history, detail and keyboard staff routing are outstanding. FND-02 and FND-04–06 remain open.
+
+The session cookie proves possession of a short-lived credential. The database still decides what that credential can access on every protected request. A useful regression boundary is revoking a grant while the session remains valid and verifying that the next request loses access.
