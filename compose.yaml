@@ -1,7 +1,7 @@
 name: resolveai
 
 x-backend: &backend
-  image: resolveai-backend:phase-2.3
+  image: resolveai-backend:phase-2.4
   environment:
     POSTGRES_HOST: db
     AUTH_ORIGIN: ${AUTH_ORIGIN:-http://127.0.0.1:${RESOLVEAI_PORT:-8080}}

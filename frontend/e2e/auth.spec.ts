@@ -55,9 +55,9 @@ test('employee is denied direct operations access', async ({ page }) => {
 test('engineer sees only granted queues and is denied approval review', async ({ page }) => {
   await page.goto('/queues')
   await signIn(page, 'engineer')
-  await expect(page.getByRole('heading', { name: 'Manual Triage' })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Identity' })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Connectivity' })).toHaveCount(0)
+  await expect(page.getByRole('option', { name: 'Manual Triage' })).toHaveCount(1)
+  await expect(page.getByRole('option', { name: 'Identity', exact: true })).toHaveCount(1)
+  await expect(page.getByRole('option', { name: 'Connectivity', exact: true })).toHaveCount(0)
   await page.goto('/approvals')
   await expect(page.getByRole('heading', { name: 'Access denied' })).toBeVisible()
 })

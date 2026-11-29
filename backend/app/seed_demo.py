@@ -14,7 +14,7 @@ SLUG = "resolveai-demo"
 QUEUES = ("Manual Triage", "Identity", "Connectivity", "Collaboration", "Applications")
 USERS = (
     ("employee", "Morgan Lee", "employee", ()),
-    ("engineer", "Jamie Rivera", "engineer", (("queue.read", "Manual Triage"), ("queue.read", "Identity"))),
+    ("engineer", "Jamie Rivera", "engineer", (("queue.read", "Manual Triage"), ("queue.read", "Identity"), ("ticket.backlog", None), ("queue.assign", "Manual Triage"), ("queue.assign", "Identity"))),
     ("approver", "Taylor Kim", "engineer", (("queue.read", "Identity"), ("approval.review", "Identity"))),
     ("admin", "Alex Patel", "admin", (("operations.read", None),)),
 )
@@ -60,11 +60,15 @@ def seed() -> None:
                 """), {"id": fixture_id(login), "org": org, "login": login, "name": name,
                        "credential": passwords.hash(password), "role": role}).scalar()
                 if user is None:
-                    continue
+                    user = conn.scalar(text('SELECT id FROM users WHERE organization_id = :org AND login = :login'),
+                                       {'org': org, 'login': login})
+                    if user != fixture_id(login):
+                        continue
+                    grants = tuple(grant for grant in grants if grant[0] in ('ticket.backlog', 'queue.assign'))
                 for capability, queue in grants:
                     conn.execute(text("""
                         INSERT INTO grants (organization_id, user_id, queue_id, capability)
-                        VALUES (:org, :user, :queue, :capability)
+                        VALUES (:org, :user, :queue, :capability) ON CONFLICT DO NOTHING
                     """), {"org": org, "user": user, "queue": queue_ids[queue] if queue else None,
                            "capability": capability})
     finally:

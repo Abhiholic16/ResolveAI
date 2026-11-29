@@ -72,3 +72,9 @@ Learning note. Liveness answers whether FastAPI can respond. Readiness also veri
 This slice implements the session boundary for NFR-01–02, the local identity and grant seed portion of FR-13, and role-specific signed-in navigation for FR-03, NFR-06 and AC-07b. It exercises the workspace projection subset of AC-04b. FND-01 gains migration and additive seed replay, with the worker and hosted CI evidence outstanding. FND-03 gains anonymous, role, current grant and direct queue checks. Ticket, message, run, audit and target authorization evidence is outstanding. FND-07 gains sign-in and role workspace deep links, refresh, history, keyboard and mobile evidence. Ticket intake, history, detail and keyboard staff routing are outstanding. FND-02 and FND-04–06 remain open.
 
 The session cookie proves possession of a short-lived credential. The database still decides what that credential can access on every protected request. A useful regression boundary is revoking a grant while the session remains valid and verifying that the next request loses access.
+
+## Phase 2.4 ticket checkpoint
+
+This slice contributes to FR-01, FR-02, FR-03, FR-09 and FR-12, NFR-01, NFR-02, NFR-04 and NFR-06, and the manual foundation subsets of AC-04b, AC-05a/b and AC-07b. Intake persists queued work and manual assignment fences it. The Phase 2.5 worker, waits, checkpoint recovery and restore drill still determine later foundation exit. See the [Phase 2.4 evidence](EVALUATION.md#phase-24-ticket-verification-checkpoint).
+
+Learning note. The client version prevents silent overwrites. The transaction lock makes version validation, the state change, and the append-only records one indivisible operation. A command key handles the separate case where the commit succeeded but the client missed the response.

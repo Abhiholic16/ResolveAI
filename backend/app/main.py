@@ -12,6 +12,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.database import DatabaseReadiness, make_engine
 from app.settings import Settings
+from app.ticket_api import router as ticket_router
 from app.session_api import AuthError, router, validate_unsafe_request
 
 logger = logging.getLogger(__name__)
@@ -37,9 +38,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         finally:
             engine.dispose()
 
-    app = FastAPI(title="ResolveAI", version="0.2.3", lifespan=lifespan)
+    app = FastAPI(title="ResolveAI", version="0.2.4", lifespan=lifespan)
 
     app.include_router(router)
+    app.include_router(ticket_router)
 
     @app.exception_handler(AuthError)
     async def auth_error(request: Request, error: AuthError) -> JSONResponse:

@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type Reac
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { SessionError, sessionRequest, type Session } from './session'
 import { useReadiness } from './status'
+import { TicketCreate, TicketDetail, TicketList } from './Tickets'
 
 const sessionKey = ['session']
 const navigation = [
@@ -20,7 +21,7 @@ function canOpen(path: string, session: Session) {
   const has = (capability: string) => session.grants.some(grant => grant.capability === capability)
   switch (path) {
     case '/tickets': return session.actor.role === 'employee'
-    case '/queues': return session.actor.role === 'engineer' && has('queue.read')
+    case '/queues': return session.actor.role === 'engineer' && (has('queue.read') || has('ticket.backlog'))
     case '/approvals': return has('approval.review')
     case '/operations': return has('operations.read')
     default: return true
@@ -155,7 +156,7 @@ export function App() {
   const [logoutError, setLogoutError] = useState('')
   const path = location.pathname.toLowerCase().replace(/\/+$/, "") || "/"
   const page = path === '/login' ? 'Sign in'
-    : navigation.find(({ to }) => to === path)?.label ?? 'Page not found'
+    : navigation.find(({ to }) => to === path.split('/').slice(0, 2).join('/'))?.label ?? 'Page not found'
 
   function clearWorkspaceCache() {
     const filters = { predicate: (item: { queryKey: readonly unknown[] }) => item.queryKey[0] !== 'session' }
@@ -174,7 +175,7 @@ export function App() {
   useEffect(() => {
     document.title = `${page} | ResolveAI`
     mainRef.current?.focus()
-  }, [page, session?.actor.id])
+  }, [path, session?.actor.id])
 
   function updateSession(next: Session | null) {
     void client.cancelQueries({ queryKey: sessionKey })
@@ -213,7 +214,7 @@ export function App() {
   }
   if (session && path === '/login') {
     const from = location.state?.from
-    return <Navigate replace to={navigation.some(item => item.to === from) ? from : '/'} />
+    return <Navigate replace to={typeof from === 'string' && /^\/(tickets|queues)(\/[a-z0-9-]+)?$/.test(from) || navigation.some(item => item.to === from) ? from : '/'} />
   }
 
   function guarded(route: string, view: ReactNode) {
@@ -250,11 +251,11 @@ export function App() {
           <Routes>
             {session && <>
               <Route path="/" element={<Overview session={session} />} />
-              <Route path="/tickets" element={guarded("/tickets", <><h1>My tickets</h1>
-                <section className="panel empty-panel"><h2>Ticket intake is coming later</h2>
-                  <p>Requests and ticket history will appear here once intake is enabled.</p></section>
-              </>)} />
-              <Route path="/queues" element={guarded("/queues", <ScopePage session={session} kind="queues" />)} />
+              <Route path="/tickets" element={guarded("/tickets", <TicketList key={signature} session={session} />)} />
+              <Route path="/tickets/new" element={guarded("/tickets", <TicketCreate key={signature} session={session} />)} />
+              <Route path="/tickets/:id" element={guarded("/tickets", <TicketDetail key={signature + path} session={session} />)} />
+              <Route path="/queues" element={guarded("/queues", <TicketList key={signature} session={session} staff />)} />
+              <Route path="/queues/:id" element={guarded("/queues", <TicketDetail key={signature + path} session={session} staff />)} />
               <Route path="/approvals" element={guarded("/approvals", <ScopePage session={session} kind="approvals" />)} />
               <Route path="/operations" element={guarded("/operations", <><h1>Operations</h1><ServiceStatus />
                 <p className="availability">Audit views and job diagnostics will be available in a later phase.</p></>)} />

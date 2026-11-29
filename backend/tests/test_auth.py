@@ -74,12 +74,12 @@ def test_seed_database_and_passwords(client, monkeypatch):
         assert len(hashes) == len(set(hashes)) == 4
         assert all(value.startswith("$argon2id$") and verify_password(value, password) for value in hashes)
         assert conn.scalar(text("SELECT count(*) FROM queues")) == 5
-        assert conn.scalar(text("SELECT count(*) FROM grants")) == 5
+        assert conn.scalar(text("SELECT count(*) FROM grants")) == 8
     monkeypatch.setenv("DEMO_SEED_PASSWORD", secrets.token_urlsafe(24))
     seed()
     with engine.connect() as conn:
         assert conn.scalars(text("SELECT password_hash FROM users ORDER BY login")).all() == hashes
-        assert conn.scalar(text("SELECT count(*) FROM grants")) == 5
+        assert conn.scalar(text("SELECT count(*) FROM grants")) == 8
 
 
 def test_rotation_expiry_and_logout(client):

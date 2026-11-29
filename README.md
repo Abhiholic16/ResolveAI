@@ -1,6 +1,6 @@
 # ResolveAI
 
-ResolveAI is an IT support workspace. Phase 2.3 adds sign-in and scoped employee, engineer, approval review, and operations views to the Phase 2.2 application. See the [Phase 1 requirements](docs/PRD.md) and [foundation gates](docs/ROADMAP.md#phase-2-foundation-exit).
+ResolveAI is an IT support workspace. Phase 2.4 adds employee ticket intake and conversations, scoped support queues, and a manual ticket lifecycle to the signed-in workspace. See the [Phase 1 requirements](docs/PRD.md) and [foundation gates](docs/ROADMAP.md#phase-2-foundation-exit).
 
 ## Start on Windows
 
@@ -45,7 +45,7 @@ Sign in with one of the following identifiers and the password you supplied. Sig
 | `approver` | Identity support queue and [approval review](http://127.0.0.1:8080/approvals) |
 | `admin` | [Operations](http://127.0.0.1:8080/operations) and live readiness |
 
-Rerun the same command to verify idempotency. Existing identities, hashes, and grants stay as stored, including revocations. The originally seeded password remains valid for those identities. If it is lost, use a new isolated demo project and volume. Leave the existing project intact.
+Rerun the same command to verify idempotency. Existing identities, hashes and grants stay as stored, including revocations. The seed adds the new backlog and destination grants to the known synthetic engineer if those rows are missing. The originally seeded password remains valid for those identities. If it is lost, use a new isolated demo project and volume. Leave the existing project intact.
 
 ## Verify migrations and services
 
@@ -59,7 +59,7 @@ docker compose exec -T db psql -U resolveai -d resolveai -c "SELECT '[1,2,3]'::v
 docker compose logs --tail=30 db migrate api frontend
 ```
 
-Alembic adds the authentication tables at `0002_auth`, after `0001_enable_vector`. The one-shot migration should exit with status 0. Liveness returns `{"status":"ok"}`. Readiness returns `{"status":"ready"}` when PostgreSQL, the current migration head, and pgvector are available and HTTP 503 otherwise. Substitute your database name and user in SQL commands if you changed them. `docker compose stop` pauses the stack and preserves the named PostgreSQL volume.
+Alembic adds the ticket schema at `0003_tickets` and the append-only history guards at `0004_ticket_history_guards`, after `0002_auth`. The one-shot migration should exit with status 0. Liveness returns `{"status":"ok"}`. Readiness returns `{"status":"ready"}` when PostgreSQL, the current migration head, and pgvector are available and HTTP 503 otherwise. Substitute your database name and user in SQL commands if you changed them. `docker compose stop` pauses the stack and preserves the named PostgreSQL volume.
 
 ## Configuration
 
@@ -120,4 +120,16 @@ To keep smoke tests separate from your normal stack, set `$env:RESOLVEAI_PORT='8
 
 The API uses Argon2id to check a salted password hash. A successful login creates a random session ID and invalidates the session presented with the login request. The browser receives an HttpOnly SameSite cookie. PostgreSQL keeps only a hash of the session ID, with an eight-hour expiry. HTTPS origins also receive the Secure cookie flag. Unsafe requests require the configured origin. Login requires a custom request header, and authenticated writes require the CSRF token returned by the API for that specific session.
 
-FastAPI reads current role and grant records on each protected request. The UI uses the session response to show appropriate routes, rechecks on focus and periodically, and clears workspace query data when identity or grants change. Logout revokes the session in PostgreSQL and expires the cookie. The role views show scope and real readiness. Ticket persistence, assignment, approval decisions, audit views, worker execution, providers, and retrieval remain later work. Hosted readiness also requires separate database privileges and a retention policy for session and throttle records. See the [Phase 2.3 checkpoint](docs/ROADMAP.md#phase-23-authentication-and-workspace-checkpoint).
+FastAPI reads current role and grant records on each protected request. The UI uses the session response to show appropriate routes, rechecks on focus and periodically, and clears workspace query data when identity or grants change. Logout revokes the session in PostgreSQL and expires the cookie. The role views show scope and real readiness. Approval decisions, audit views, worker execution, providers and retrieval remain later work. Hosted readiness also requires separate database privileges and a retention policy for session and throttle records. See the [Phase 2.3 checkpoint](docs/ROADMAP.md#phase-23-authentication-and-workspace-checkpoint).
+
+## Try the ticket lifecycle
+
+1. Sign in as the employee. Open **My tickets**, select **New ticket**, enter a summary and description, and select who is affected. After submission, record the reference and post a follow-up in the conversation.
+2. Sign in as the engineer. Open **Support queues** and choose that Submitted ticket. Assign it to Manual Triage and optionally yourself, then verify impact and urgency under **Update triage**. The server validates priority against the v1.3 matrix.
+3. Post a public reply and an internal note. Resolve with a public outcome, then close. Sign back in as the employee to see the ticket, public reply and outcome, or reopen it with a reason. The employee conversation excludes internal notes.
+
+The browser sends requests through Nginx to FastAPI. The session identifies the requester and the database checks current grants. One PostgreSQL transaction writes the ticket, initial event, audit, run, queued job and submission key before the API returns success. React then opens the returned ticket and reloads affected ticket lists. A retry with the same submission key can recover the ticket ID if the original response was lost.
+
+When staff change the ticket, they send the version they saw. The first successful change advances that version. A competing change using the old version returns a conflict and the page reloads the current state. The accepted change and its audit entry commit together. The audit links the actor, reason, request and resulting version. The job remains durable for Phase 2.5. Claiming a ticket manually fences that queued automation.
+
+See the [Phase 2.4 evaluation checkpoint](docs/EVALUATION.md#phase-24-ticket-verification-checkpoint) for the evidence and outstanding gate criteria.

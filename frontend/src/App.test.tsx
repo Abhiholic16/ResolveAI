@@ -14,6 +14,7 @@ const employee: Session = {
 function renderRoute(path = '/', session: Session | null = null, readiness = vi.fn().mockResolvedValue(json(200, { status: 'ready' }))) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const request = vi.fn((url: string, options?: RequestInit) => {
+    if (url === '/api/v1/tickets?') return Promise.resolve(json(200, { items: [], next_cursor: null }))
     if (url === '/api/v1/ready') return readiness(url, options)
     return Promise.resolve(json(session ? 200 : 401, session))
   })
@@ -53,7 +54,7 @@ test('renders 503 as temporarily unavailable', async () => {
 
 test('opens an authorized tickets deep link and focuses content on navigation', async () => {
   renderRoute('/tickets', employee)
-  expect(await screen.findByRole('heading', { name: 'Ticket intake is coming later' })).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: 'No tickets to show' })).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'My tickets' })).toHaveAttribute('aria-current', 'page')
   await userEvent.click(screen.getByRole('link', { name: 'System status' }))
   expect(screen.getByRole('main')).toHaveFocus()

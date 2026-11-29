@@ -1,0 +1,469 @@
+"""Scoped ticket reads and atomic, idempotent PostgreSQL commands."""
+
+from contextlib import contextmanager
+from hashlib import sha256
+import json
+from typing import Annotated, Literal
+from uuid import UUID, uuid4
+
+from fastapi import APIRouter, Header, Query, Request
+from pydantic import BaseModel, ConfigDict, StringConstraints
+from sqlalchemy import Connection, func, insert, text, update as sql_update
+
+from app.auth import read_session
+from app.session_api import AuthError, request_token
+from app.ticket_models import AuditEvent, DomainEvent, Job, Ticket, TicketMessage
+
+router = APIRouter(prefix="/api/v1/tickets", tags=["Tickets"])
+Impact = Literal["broad", "team", "individual"]
+Urgency = Literal["immediate", "time_sensitive", "routine"]
+Category = Literal["vpn_connectivity", "identity_access", "email_collaboration", "software_apps", "other_unknown"]
+Priority = Literal["p1", "p2", "p3", "p4"]
+Status = Literal["submitted", "in_progress", "awaiting_employee", "awaiting_approval", "resolved", "closed", "cancelled"]
+Short = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+Body = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=8000)]
+Key = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)]
+MATRIX = {
+    "broad": {"immediate": "p1", "time_sensitive": "p2", "routine": "p3"},
+    "team": {"immediate": "p2", "time_sensitive": "p3", "routine": "p4"},
+    "individual": {"immediate": "p3", "time_sensitive": "p4", "routine": "p4"},
+}
+PUBLIC = ("id", "reference", "summary", "description", "reported_impact", "status",
+          "row_version", "created_at", "updated_at", "public_outcome")
+STAFF = ("category", "verified_impact", "verified_urgency", "effective_priority",
+         "routing_policy_version", "queue_id", "assignee_id", "urgent_review")
+
+
+class Payload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class Intake(Payload):
+    summary: Short
+    description: Body
+    reported_impact: Impact
+    device_hint: Short | None = None
+    service_hint: Short | None = None
+
+
+class Message(Payload):
+    body: Body
+    audience: Literal["public", "internal"]
+    wait_id: UUID | None = None
+
+
+class Versioned(Payload):
+    expected_version: Annotated[int, Query(ge=1, le=9223372036854775807)] | None = None
+    reason: Short
+
+
+class Triage(Versioned):
+    category: Category
+    verified_impact: Impact
+    verified_urgency: Urgency
+    effective_priority: Priority
+
+
+class Assignment(Versioned):
+    queue_id: UUID
+    assignee_id: UUID | None = None
+
+
+class Transition(Versioned):
+    action: Literal["resolve", "close", "cancel", "reopen"]
+    outcome: Body | None = None
+
+
+class TicketFilters(Payload):
+    status: Status | None = None
+    category: Category | None = None
+    priority: Priority | None = None
+    queue: UUID | None = None
+    assignment: UUID | Literal["unassigned", "mine"] | None = None
+    cursor: str | None = None
+    limit: Annotated[int, Query(ge=1, le=100)] = 25
+
+
+class Page(Payload):
+    cursor: str | None = None
+    limit: Annotated[int, Query(ge=1, le=100)] = 25
+
+
+def fail(status, code, message):
+    raise AuthError(status, code, message)
+
+
+def forbidden():
+    fail(403, "forbidden", "Your account cannot perform this action.")
+
+
+def missing():
+    fail(404, "not_found", "The requested record was not found.")
+
+
+def conflict(message):
+    fail(409, "conflict", message)
+
+
+def execute(db, sql, **params):
+    return db.execute(text(sql), params)
+
+
+@contextmanager
+def authorized(request: Request, write=False):
+    token = request_token(request)
+    with request.app.state.engine.begin() as db:
+        if not write:
+            db.exec_driver_sql("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        principal = read_session(db, token) if token else None
+        if principal is None:
+            fail(401, "authentication_required", "Sign in to continue.")
+        if write:
+            execute(db, "SELECT id FROM organizations WHERE id = :org FOR UPDATE",
+                    org=principal.actor.organization_id)
+            principal = read_session(db, token)
+            if principal is None:
+                fail(401, "authentication_required", "Sign in to continue.")
+        yield db, principal
+
+
+def scope(principal):
+    actor = principal.actor
+    params = {"org": actor.organization_id, "actor": actor.id}
+    if actor.role == "employee":
+        return "t.requester_id = :actor", params
+    queues = [g.queue_id for g in principal.grants if g.capability == "queue.read"]
+    backlog = principal.allows("ticket.backlog")
+    if actor.role != "engineer" or not (queues or backlog):
+        return "FALSE", params
+    params.update(queues=queues, backlog=backlog)
+    return "(t.queue_id = ANY(CAST(:queues AS uuid[])) OR (:backlog AND t.queue_id IS NULL AND t.status = 'submitted'))", params
+
+
+def ticket(db, principal, ticket_id, lock=False):
+    clause, params = scope(principal)
+    row = execute(db, f"""SELECT t.* FROM tickets t WHERE t.organization_id = :org
+                        AND {clause} AND t.id = :id {"FOR UPDATE" if lock else ""}""",
+                  **params, id=ticket_id).mappings().one_or_none()
+    if row is None:
+        missing()
+    return row
+
+
+def actions(row, principal):
+    staff = principal.actor.role == "engineer"
+    status = row["status"]
+    result = ["message"]
+    if staff and status in ("submitted", "in_progress"):
+        if row["queue_id"] is not None:
+            result.append("triage_override")
+        if any(g.capability == "queue.assign" and principal.allows("queue.read", g.queue_id)
+               for g in principal.grants):
+            result.append("assign")
+    if status == "in_progress" and staff:
+        result.append("resolve")
+    if status == "resolved" and staff:
+        result.append("close")
+    if status in ("resolved", "closed"):
+        result.append("reopen")
+    if status in ("submitted", "in_progress"):
+        result.append("cancel")
+    return result
+
+
+def project(db, row, principal):
+    result = {key: row[key] for key in PUBLIC if key != "public_outcome"}
+    result["public_outcome"] = execute(db, """SELECT o.outcome FROM ticket_outcomes o
+        JOIN domain_events e ON e.id = o.event_id WHERE e.ticket_id = :ticket
+        ORDER BY e.row_version DESC LIMIT 1""", ticket=row["id"]).scalar()
+    result["allowed_actions"] = actions(row, principal)
+    result["active_wait"] = None
+    if principal.actor.role == "engineer":
+        result.update({key: row[key] for key in STAFF})
+    return result
+
+
+def digest(data):
+    return sha256(json.dumps(data, sort_keys=True, separators=(",", ":"), default=str).encode()).hexdigest()
+
+
+def replay(db, command):
+    previous = execute(db, """SELECT digest, ticket_id, resource_id FROM request_idempotency
+        WHERE organization_id = :org AND actor_id = :actor AND operation = :operation AND key = :key""",
+                       **command).mappings().one_or_none()
+    if previous and previous["digest"] != command["digest"]:
+        conflict("This submission key was already used for different data.")
+    return previous
+
+
+def command_params(principal, operation, key, payload, ticket_id=None):
+    return dict(org=principal.actor.organization_id, actor=principal.actor.id, operation=operation,
+                key=key, digest=digest([ticket_id, payload.model_dump(mode="json")]))
+
+
+def remember(db, command, ticket_id, resource_id):
+    execute(db, """INSERT INTO request_idempotency
+        (organization_id, actor_id, operation, key, digest, ticket_id, resource_id)
+        VALUES (:org, :actor, :operation, :key, :digest, :ticket, :resource)""",
+            **command, ticket=ticket_id, resource=resource_id)
+
+
+def record(db, request, principal, row, kind, *, previous=None, resource=None, run=None, reason=None):
+    event = uuid4()
+    organization = principal.actor.organization_id
+    db.execute(insert(DomainEvent), dict(
+        id=event, organization_id=organization, ticket_id=row["id"], actor_id=principal.actor.id,
+        run_id=run, type=kind, from_status=previous, to_status=row["status"],
+        row_version=row["row_version"],
+    ))
+    db.execute(insert(AuditEvent), dict(
+        id=uuid4(), organization_id=organization, ticket_id=row["id"], event_id=event,
+        correlation_id=UUID(request.state.request_id), resource_id=resource or row["id"], reason=reason,
+    ))
+    return event
+
+
+@router.post("", status_code=201)
+def intake(payload: Intake, request: Request, key: Key):
+    with authorized(request, write=True) as (db, principal):
+        if principal.actor.role != "employee":
+            forbidden()
+        command = command_params(principal, "intake", key, payload)
+        previous = replay(db, command)
+        if previous:
+            return project(db, ticket(db, principal, previous["ticket_id"]), principal)
+        ticket_id, run_id = uuid4(), uuid4()
+        row = db.execute(insert(Ticket).returning(Ticket.__table__), dict(
+            id=ticket_id, organization_id=command["org"], requester_id=command["actor"],
+            **payload.model_dump(),
+        )).mappings().one()
+        execute(db, """INSERT INTO workflow_runs
+            (id, organization_id, ticket_id, generation, graph_version, state)
+            VALUES (:run, :org, :ticket, 1, '1.3', 'active')""", **command, ticket=ticket_id, run=run_id)
+        event = record(db, request, principal, row, "submitted", run=run_id)
+        db.execute(insert(Job), dict(id=uuid4(), organization_id=command["org"], ticket_id=ticket_id,
+                                     event_id=event, run_id=run_id, kind="intake"))
+        remember(db, command, ticket_id, ticket_id)
+        return project(db, row, principal)
+
+
+def paginate(db, filters, context, sql, params, order, projector):
+    from base64 import urlsafe_b64decode, urlsafe_b64encode
+    from datetime import datetime
+
+    cursor_scope = digest(context)
+    if filters.cursor:
+        try:
+            token, timestamp, identifier = json.loads(urlsafe_b64decode(filters.cursor))
+            if token != cursor_scope:
+                raise ValueError()
+            params.update(cursor_at=datetime.fromisoformat(timestamp), cursor_id=UUID(identifier))
+        except (ValueError, TypeError, UnicodeError):
+            fail(422, "invalid_cursor", "Use a cursor from the current list.")
+        sql += f" AND ({order}, t.id) < (:cursor_at, :cursor_id)"
+    rows = execute(db, sql + f" ORDER BY {order} DESC, t.id DESC LIMIT :limit",
+                   **params, limit=filters.limit + 1).mappings().all()
+    page = rows[:filters.limit]
+    next_cursor = None
+    if len(rows) > filters.limit:
+        last = page[-1]
+        next_cursor = urlsafe_b64encode(json.dumps(
+            [cursor_scope, last[order.split(".")[1]].isoformat(), str(last["id"])]
+        ).encode()).decode()
+    return {"items": [projector(row) for row in page], "next_cursor": next_cursor}
+
+
+@router.get("")
+def list_tickets(request: Request, filters: Annotated[TicketFilters, Query()]):
+    with authorized(request) as (db, principal):
+        clause, params = scope(principal)
+        if clause == "FALSE":
+            forbidden()
+        staff = principal.actor.role == "engineer"
+        sql = f"SELECT t.* FROM tickets t WHERE t.organization_id = :org AND {clause}"
+        query = filters.model_dump(exclude={"cursor", "limit"}, exclude_none=True)
+        for field, value in query.items():
+            if field != "status" and not staff:
+                forbidden()
+            column = {"priority": "effective_priority", "queue": "queue_id", "assignment": "assignee_id"}.get(field, field)
+            if field == "assignment" and value == "unassigned":
+                sql += " AND t.assignee_id IS NULL"
+            else:
+                sql += f" AND t.{column} = :filter_{field}"
+                params[f"filter_{field}"] = principal.actor.id if value == "mine" else value
+        return paginate(db, filters, [principal.model_dump(mode="json"), query], sql, params,
+                        "t.updated_at", lambda row: project(db, row, principal))
+
+
+@router.get("/{id}")
+def detail(id: UUID, request: Request):
+    with authorized(request) as (db, principal):
+        return project(db, ticket(db, principal, id), principal)
+
+
+def message_scope(principal):
+    return "AND t.audience = 'public'" if principal.actor.role == "employee" else ""
+
+
+MESSAGE_SQL = """SELECT t.id, t.audience, t.body, t.created_at, u.display_name AS author_display_name
+    FROM ticket_messages t JOIN users u ON u.id = t.author_id WHERE t.ticket_id = :ticket"""
+
+
+def message_projection(row):
+    return dict(row, citations=[])
+
+
+@router.get("/{id}/messages")
+def messages(id: UUID, request: Request, page: Annotated[Page, Query()]):
+    with authorized(request) as (db, principal):
+        ticket(db, principal, id)
+        return paginate(db, page, [principal.model_dump(mode="json"), id],
+                        MESSAGE_SQL + " " + message_scope(principal), {"ticket": id},
+                        "t.created_at", message_projection)
+
+
+@router.post("/{id}/messages", status_code=201)
+def add_message(id: UUID, payload: Message, request: Request, key: Key):
+    with authorized(request, write=True) as (db, principal):
+        row = ticket(db, principal, id, lock=True)
+        if principal.actor.role == "employee" and payload.audience != "public":
+            forbidden()
+        if payload.wait_id is not None:
+            missing()
+        command = command_params(principal, "message", key, payload, id)
+        previous = replay(db, command)
+        if previous:
+            message_id = previous["resource_id"]
+        else:
+            message_id = uuid4()
+            db.execute(insert(TicketMessage), dict(
+                id=message_id, organization_id=command["org"], ticket_id=id,
+                author_id=command["actor"], audience=payload.audience, body=payload.body,
+            ))
+            # Internal notes do not change timestamps shown to employees.
+            if payload.audience == "public":
+                execute(db, "UPDATE tickets SET updated_at = clock_timestamp() WHERE id = :id", id=id)
+            record(db, request, principal, row, "message_added", resource=message_id)
+            remember(db, command, id, message_id)
+        return message_projection(execute(db, MESSAGE_SQL + " " + message_scope(principal)
+                                          + " AND t.id = :id", id=message_id, ticket=id).mappings().one())
+
+
+def update(db: Connection, row, changes):
+    return db.execute(sql_update(Ticket).where(Ticket.id == row["id"]).values(
+        **changes, updated_at=func.clock_timestamp(), row_version=Ticket.row_version + 1,
+    ).returning(Ticket.__table__)).mappings().one()
+
+
+def fence(db, row, reason):
+    execute(db, """UPDATE jobs SET state = 'cancelled', fence = fence + 1
+        WHERE ticket_id = :id AND state IN ('queued','retry_scheduled','running')""", id=row["id"])
+    execute(db, """UPDATE workflow_runs SET state = 'cancelled', terminal_reason = :reason
+        WHERE ticket_id = :id AND state = 'active'""", id=row["id"], reason=reason)
+
+
+def reopen_queue(db, row, organization):
+    current = execute(db, """SELECT q.id FROM queues q WHERE q.organization_id = :org AND q.id = :queue
+        AND EXISTS (
+            SELECT 1 FROM grants g JOIN users u ON u.id = g.user_id
+            WHERE g.organization_id = q.organization_id AND g.queue_id = q.id
+              AND g.capability = 'queue.read' AND g.revoked_at IS NULL
+              AND g.valid_from <= now() AND (g.expires_at IS NULL OR g.expires_at > now())
+              AND u.active AND u.role = 'engineer'
+        )""", org=organization, queue=row["queue_id"]).scalar()
+    if current:
+        return current
+    fallback = execute(db, "SELECT id FROM queues WHERE organization_id = :org AND slug = 'manual-triage'",
+                       org=organization).scalar()
+    if fallback is None:
+        conflict("Manual Triage must be configured before reopening this ticket.")
+    return fallback
+
+
+def authorize_action(principal, row, operation, payload):
+    employee = principal.actor.role == "employee"
+    if employee and operation not in ("cancel", "reopen"):
+        forbidden()
+    if operation == "assign" and not (
+        principal.allows("queue.assign", payload.queue_id) and principal.allows("queue.read", payload.queue_id)
+    ):
+        forbidden()
+    if operation == "triage_override" and row["queue_id"] is None:
+        forbidden()
+
+
+def mutate(request, id, payload, key, operation):
+    with authorized(request, write=True) as (db, principal):
+        row = ticket(db, principal, id, lock=True)
+        authorize_action(principal, row, operation, payload)
+        if payload.expected_version is None:
+            fail(428, "precondition_required", "Supply the ticket version.")
+        command = command_params(principal, operation, key, payload, id)
+        if replay(db, command):
+            return project(db, row, principal)
+        if payload.expected_version != row["row_version"]:
+            conflict("The ticket changed. Refresh and review the latest version.")
+        if operation not in actions(row, principal):
+            conflict("This action is unavailable in the current ticket state.")
+        changes = {"status": row["status"]}
+        if operation == "assign":
+            if payload.assignee_id and not execute(db, """SELECT 1 FROM users u JOIN grants g
+                ON g.organization_id = u.organization_id AND g.user_id = u.id
+                WHERE u.id = :assignee AND u.organization_id = :org AND u.active AND u.role = 'engineer'
+                AND g.queue_id = :queue AND g.capability = 'queue.read' AND g.revoked_at IS NULL
+                AND g.valid_from <= now() AND (g.expires_at IS NULL OR g.expires_at > now())""",
+                    **command, assignee=payload.assignee_id, queue=payload.queue_id).scalar():
+                fail(422, "invalid_assignee", "Select an active engineer with destination queue access.")
+            changes.update(queue_id=payload.queue_id, assignee_id=payload.assignee_id, status="in_progress")
+        elif operation == "triage_override":
+            priority = MATRIX[payload.verified_impact][payload.verified_urgency]
+            if payload.effective_priority != priority:
+                fail(422, "invalid_priority", "Priority must match verified impact and urgency.")
+            changes.update(category=payload.category, verified_impact=payload.verified_impact,
+                           verified_urgency=payload.verified_urgency, effective_priority=priority,
+                           routing_policy_version="1.3", urgent_review=False, status="in_progress")
+        else:
+            changes["status"] = {"resolve": "resolved", "close": "closed",
+                                 "cancel": "cancelled", "reopen": "in_progress"}[operation]
+            if (operation == "resolve") != (payload.outcome is not None):
+                fail(422, "invalid_outcome", "Supply a public outcome only when resolving a ticket.")
+        if operation == "reopen":
+            queue = reopen_queue(db, row, command["org"])
+            if queue != row["queue_id"]:
+                changes.update(queue_id=queue, assignee_id=None)
+        if operation in ("assign", "close", "cancel", "reopen"):
+            changes["generation"] = row["generation"] + 1
+            fence(db, row, operation)
+        updated = update(db, row, changes)
+        kind = {"assign": "assigned", "triage_override": "triage_overridden"}.get(operation, operation)
+        event = record(db, request, principal, updated, kind, previous=row["status"], reason=payload.reason)
+        if operation == "assign" or "queue_id" in changes:
+            execute(db, """INSERT INTO ticket_assignments
+                (event_id, organization_id, source_queue_id, queue_id, assignee_id)
+                VALUES (:event, :org, :source, :queue, :assignee)""", **command,
+                    event=event, source=row["queue_id"], queue=updated["queue_id"], assignee=updated["assignee_id"])
+        if operation == "triage_override":
+            execute(db, """INSERT INTO triage_decisions
+                (event_id, routing_policy_version, category, verified_impact, verified_urgency, effective_priority)
+                VALUES (:event, :routing_policy_version, :category, :verified_impact, :verified_urgency, :effective_priority)""",
+                    **changes, event=event)
+        if operation == "resolve":
+            execute(db, "INSERT INTO ticket_outcomes (event_id, outcome) VALUES (:event, :outcome)",
+                    event=event, outcome=payload.outcome)
+        remember(db, command, id, id)
+        return project(db, updated, principal)
+
+
+@router.post("/{id}/assign")
+def assign(id: UUID, payload: Assignment, request: Request, key: Key):
+    return mutate(request, id, payload, key, "assign")
+
+
+@router.post("/{id}/triage-override")
+def triage(id: UUID, payload: Triage, request: Request, key: Key):
+    return mutate(request, id, payload, key, "triage_override")
+
+
+@router.post("/{id}/transitions")
+def transition(id: UUID, payload: Transition, request: Request, key: Key):
+    return mutate(request, id, payload, key, payload.action)
