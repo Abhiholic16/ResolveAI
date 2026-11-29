@@ -56,3 +56,7 @@ Separate web routes and feature modules, API schemas and routers, domain service
 Use PostgreSQL domain state and the committed-step ledger as authority. The graph worker rebuilds stale projections from the ledger before running nodes. Every saver and pending-write operation uses the fence transaction described in [Database](DATABASE.md). Phase 2 verifies that boundary before adding AI-enabled workflow paths.
 
 Foundation routes include sign-in, employee intake and history/detail, and scoped staff queue/detail. Restore route state from authorized server reads after refresh. Include loading, empty, error and validation states with visible focus and status announcements. [Roadmap](ROADMAP.md)
+
+## Phase 2.2 application slice
+
+The local stack runs Nginx, FastAPI, PostgreSQL with pgvector and a one-shot migration. Nginx is the only published service. It forwards API requests on the browser's origin and serves the React shell for direct page loads and refreshes. The Overview and System status routes query API readiness. Tickets provides an empty state for future intake and history.

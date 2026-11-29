@@ -54,3 +54,7 @@ Use a checkpointer adapter with explicit transaction ownership. Every checkpoint
 After claim, lock and load current domain state, the ledger and the checkpoint watermark. Fold committed steps after the watermark into the projection before any node runs. If projection schema or watermark is inconsistent, rebuild from durable state or hand off with a typed recovery error. Never use provisional results from a superseded attempt. Reserve provider attempts durably under the original logical step key and policy bounds. Inspect the same action key and durable receipt before any mutation retry. An unavailable database stops processing until durable inspection is possible.
 
 Phase 2 must pin and exercise the LangGraph saver integration with real PostgreSQL, including pending-write behavior and restart reconstruction. If the stock saver cannot participate in this transaction, use a transaction-owned adapter and prove all enabled paths. Keep FND-05 open until the spike and race tests pass. [Evaluation](EVALUATION.md)
+
+## Phase 2.2 migration baseline
+
+Revision `0001_enable_vector` enables the `vector` extension and records the schema revision. Its downgrade retains the extension because a database may have enabled it independently. Domain tables and separate runtime, migration and backup privileges remain future foundation work. Local Compose uses the initialized PostgreSQL role for migration and the readiness probe.

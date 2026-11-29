@@ -71,3 +71,12 @@ Indexes, job claims and recovery handling are internal service operations. API c
 Expose `reported_impact` independently from nullable `category`, `verified_impact`, `verified_urgency`, `effective_priority`, `routing_policy_version`, `queue_id` and `assignee_id` where authorized. The intake urgent review flag is false. Manual assignment needs a version and destination grant. An unassigned intake claim uses the backlog grant as source authorization. Diagnostics treat the selector as a lookup key for an eligible persisted binding. Requests cannot introduce a binding by supplying a direct target ID.
 
 A matched message returns its history record with an audience-safe indication of whether it advanced the wait. Reject late proposal commands with 409. If a command observes a due active wait, commit the timeout and its continuation first in the same transaction as any late employee history, then return the applicable HTTP outcome. Revoke closes a Pending wait once. Revocation of already Approved authority races execution on the same locks and does not reopen the wait or create a second wait continuation. [Workflows](WORKFLOWS.md)
+
+## Phase 2.2 operational endpoints
+
+These public probes return allowlisted status values and carry `X-Request-ID` and `Cache-Control: no-store`. They use a dedicated probe response shape.
+
+| Method and path | Response | Dependency |
+| --- | --- | --- |
+| GET /api/v1/health | 200 with `{"status":"ok"}` | Running API process |
+| GET /api/v1/ready | 200 with `{"status":"ready"}`, or 503 with `{"status":"unavailable"}` | Reachable PostgreSQL, current Alembic heads and installed vector extension |

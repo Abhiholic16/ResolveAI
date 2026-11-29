@@ -60,3 +60,9 @@ FND-01–07 cover foundational portions of FR-01–03, FR-08–09, FR-12–13 an
 ## Learning, Git checkpoints and portfolio
 
 At each implementation milestone record a focused Git checkpoint, updated contracts, test evidence, remaining risks and a short learning note. For Phase 2 show request-to-commit, auth, CI/migrations and the recovery drill. For Phase 3 explain retrieval, grounding, eligibility and provider configuration through fixtures and a live Gemini smoke after verification. For Phase 4 explain independent approval, idempotency and receipt recovery via a fault drill. For Phase 5 assemble the technical learning and interview guide, reproducible README, diagrams, dataset and provenance bundle, regression and live test reports, screenshots, presentation, demo video and evidence-based résumé descriptions. Include the hypothetical FDE pilot from [PRD §13](PRD.md). Portfolio owner and Engineering verify links and claims against the actual build.
+
+## Phase 2.2 checkpoint
+
+The application slice contributes Compose startup and migration verification to FND-01 and shell routing, refresh, focus and status announcements to FND-07 and AC-07b. The seven gate definitions above still apply. FND-01 still needs the worker, synthetic seed and hosted CI evidence. FND-07 still needs sign-in, employee and scoped staff workflows and the corresponding accessibility checks. FND-02 through FND-06 remain open.
+
+Learning note. Liveness answers whether FastAPI can respond. Readiness also verifies PostgreSQL and schema state, so the browser can distinguish a running API from a platform that can serve database-backed requests.

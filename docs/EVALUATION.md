@@ -52,3 +52,11 @@ Run FND-01–07 as a distinct Phase 2 CI and drill checklist using [Roadmap](ROA
 - **AC-04a supplements.** Dismiss a draft and separately expire an unsubmitted draft. Replay and race submit/approve against each. Assert zero approval authority, receipts and writes, terminal audit and one handoff continuation per draft. Verify ordinary runtime credentials cannot write via the isolated fixture path.
 
 Before provider-backed evidence, pin the Gemini project/tier, model, embeddings, retry settings, environment, concurrency, sample count and scoring configuration. Retain a live smoke report and deterministic regression evidence independently. Set a triage deadline from committed intake for the benchmark. Clamp provider attempts to the remaining time after reserving queue and durable fallback time. Persist actionable Manual Triage with a typed reason if time is exhausted. Include fallback in load measurement (ten concurrent submissions, proposed p95 acknowledgment ≤2 s and actionable triage ≤30 s). Release also requires all MVP AC variants, approved quality/latency gates and zero tested unauthorized effects or disclosures. Every result remains pending execution.
+
+## Phase 2.2 verification checkpoint
+
+- Windows with Docker Engine 29.9.3 and Compose 5.7.1. Frontend, API and PostgreSQL reached healthy state after the one-shot migration exited 0.
+- PostgreSQL 17.10 reported Alembic head `0001_enable_vector` and extension version `0.8.2`. SQL evaluated identical vector distance as zero, and a second Alembic upgrade succeeded. The revision persisted through a database stop and start using the named volume.
+- The frontend origin served both probes and the shell routes. Stopping PostgreSQL preserved liveness at 200 and changed readiness to 503. Readiness returned to 200 after PostgreSQL recovered.
+- Windows Pytest and Vitest each passed five tests, and the TypeScript and Vite build passed on Windows and in Compose. An Edge smoke check covered same-origin readiness, keyboard navigation and focus, the Tickets refresh, a 360px viewport and status recheck.
+- GitHub Actions is configured to run the unit checks and a Compose smoke check. Hosted CI and the full foundation and release acceptance suites remain pending.
