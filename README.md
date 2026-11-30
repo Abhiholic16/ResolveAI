@@ -157,3 +157,16 @@ Set `DEMO_CLARIFICATION_ENABLED=true` in an isolated, seeded Compose project. Su
 - [The restore drill](docs/EVALUATION.md#phase-26-backup-and-restore) shows how to recover the database in isolation and verify that queued work still dispatches exactly once.
 
 Persisted outcomes give operators an audit trail and let work resume after a deployment or outage while people continue to respond on their own schedule.
+
+## Phase 3 evidence checkpoint
+
+The isolated retrieval slice stores reviewed fictional KB articles and staff-only historical cases. Import is provider-free. Start a separate Compose project, migrate it, and seed the synthetic demo organization and queues before running an import. The commands below assume the backend image has been built and the command runs from the repository root.
+
+```powershell
+docker compose -p resolveai-phase3-check up -d --wait db
+docker compose -p resolveai-phase3-check run --rm --no-deps migrate
+docker compose -p resolveai-phase3-check run --rm --no-deps -e DEMO_SEED_PASSWORD=isolated-fixture-only migrate python -m app.seed_demo
+docker compose -p resolveai-phase3-check run --rm --no-deps -v "$((Get-Location).Path)/data:/data:ro" migrate python -m app.evidence_ingest --organization resolveai-demo --import-file /data/evidence/fictional-v1.json
+```
+
+For opt-in live verification, use a disposable backend container with the ignored local environment file passed via `--env-file`. Run `python -m app.evidence_ingest --organization resolveai-demo --backfill 50` on the isolated network with `POSTGRES_HOST=db`. Run the two live provider tests with `RESOLVEAI_GEMINI_SMOKE=1`. See the [checkpoint report](docs/EVALUATION.md#phase-3-evidence-storage-and-search-checkpoint) for observations and remaining gates.

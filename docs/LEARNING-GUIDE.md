@@ -1,0 +1,11 @@
+# ResolveAI technical learning guide
+
+## Phase 3 evidence checkpoint
+
+Read [the migration](../backend/migrations/versions/0007_evidence.py), then follow [the importer](../backend/app/evidence_ingest.py) to [the search and citation queries](../backend/app/evidence.py). Start with the isolated commands in the [README](../README.md#phase-3-evidence-checkpoint) and compare the first import with an immediate replay. The second import finds the same version and content hash and records zero new versions. A changed document needs a new version. Once the current version is revoked, the older one stays ineligible.
+
+Compare the body and payload of one historical row. Only the problem and title enter lexical and vector matching. A similar incident's root cause becomes useful as a hypothesis after staff check its applicability. The staff payload retains the prior resolution and what actually happened.
+
+The [evidence regression](../backend/tests/test_evidence.py) runs on real PostgreSQL when `RUN_POSTGRES_AUTH_TESTS=1`. It checks a forged citation version, changes the current version, revokes the document and removes the staff grant. Watch the same citation ID disappear from the projection. A vector can still exist in storage after authorization changes, so the ranking query must join back to live eligibility.
+
+The [Gemini adapter](../backend/app/ai_provider.py) separates the two model IDs and bounds each attempt. Reproduce the opt-in smoke using the [evaluation commands](EVALUATION.md#phase-31-provider-checkpoint). Compare the adapter's timing and token fields with the database search timing. Each measures a different part of the path.

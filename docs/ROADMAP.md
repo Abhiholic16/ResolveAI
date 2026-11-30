@@ -86,3 +86,7 @@ Phase 2.5 advances FR-01, FR-02, FR-12 and NFR-04 and exercises the foundation r
 ## Phase 2.6 durable waits checkpoint
 
 This foundation slice covers the clarification subset of WF-01, FR-02, FR-08, FR-09 and FR-12, and the durability and authorization mechanisms used by AC-01a, AC-03b, AC-05 and AC-07b. See [Phase 2.6 evidence](EVALUATION.md#phase-26-foundation-verification). Confirmation, proposal review and approval waits depend on their workflow slices. Registered target binding, diagnostic permissions, simulated integrations and governed mutation remain later work.
+
+## Phase 3 evidence retrieval checkpoint
+
+The additive evidence migration, synthetic import, embedding backfill, and retrieval primitives advance FR-06 and the database-level scope portion of AC-06. See the [observed evidence](EVALUATION.md#phase-3-evidence-storage-and-search-checkpoint). The ticket workflow, employee and engineer projections, held-out evaluation, and original-stack upgrade remain open. The VPN simulated diagnostic and governed unlock approval and execution remain Phase 4.
