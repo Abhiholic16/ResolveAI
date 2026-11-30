@@ -146,3 +146,7 @@ Before restarting the source worker, compare schema-only dumps and record counts
 ## Phase 3 approved decisions
 
 Compare lexical, vector and hybrid on the same frozen retrieval corpus. Tune only on a development split. Report hit rate, Recall@K, MRR, citation validity and grounding, separately from workflow category, decision, abstention and safety results. Similarity and fusion scores are ranking signals. Model confidence is uncalibrated unless measured and never authorizes resolution on its own. Keep the v1.3 release gates separate from any provisional retrieval targets and report actual sample size, mode, failures, latency, tokens and cost. Flagship VPN diagnostic acceptance remains pending Phase 4.
+
+## Phase 3.1 provider checkpoint
+
+The standalone adapter in `backend/app/ai_provider.py` uses Pydantic decision outputs, versioned prompts, explicit deadlines, at most two attempts per transient failure, and telemetry containing operation metadata only. It has no worker integration yet. For the synthetic live smoke, set `GEMINI_API_KEY` securely in the test process environment, set `RESOLVEAI_GEMINI_SMOKE=1`, and run `python -m pytest tests/test_ai_provider.py -k live` from `backend`. Keep the local key outside Git and avoid printing environment values. Local backend verification reported 12 passed and 36 skipped, including the opt-in live smoke and database-gated tests.
