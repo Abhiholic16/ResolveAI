@@ -10,12 +10,12 @@ from fastapi import APIRouter, Header, Query, Request
 from pydantic import BaseModel, ConfigDict, StringConstraints
 from sqlalchemy import Connection, func, insert, text, update as sql_update
 
+from app.applicability import clarification_question, supporting_evidence
 from app.auth import read_session
 from app.evidence import Citation, EvidenceScope, read_citation, search
 from app.human_waits import CONFIRMATION_QUESTION, INVESTIGATION_QUESTION, QUESTION, lookup, settle
 from app.session_api import AuthError, request_token
 from app.ticket_models import AuditEvent, DomainEvent, Job, Ticket, TicketMessage
-from app.applicability import clarification_question
 from app.worker_investigation import attempt_for, read_guidance, requester_scope
 
 router = APIRouter(prefix="/api/v1/tickets", tags=["Tickets"])
@@ -344,6 +344,11 @@ def investigation_run(db, row):
     """, ticket=row["id"], generation=row["generation"]).mappings().one_or_none()
 
 
+def citation_summary(evidence):
+    return {"source_id": evidence.source_id, "version": evidence.version, "chunk_id": evidence.id,
+            "title": evidence.title}
+
+
 @router.get("/{id}/investigation")
 def investigation_detail(id: UUID, request: Request):
     with authorized(request) as (db, principal):
@@ -356,8 +361,11 @@ def investigation_detail(id: UUID, request: Request):
             if run["state"] in ("waiting_for_confirmation", "completed"):
                 current = read_guidance(db, row, attempt_for(db, run["id"]))
                 if current:
-                    guidance = {"source_id": current.source_id, "version": current.version, "chunk_id": current.id,
-                                "title": current.title, "body": current.body}
+                    support = supporting_evidence(db, requester_scope(row), current)
+                    if support is not None:
+                        guidance = citation_summary(current) | {"body": current.body}
+                        if support:
+                            guidance["supporting_citations"] = [citation_summary(source) for source in support]
             state = "needs_review" if run["state"] == "waiting_for_confirmation" and not guidance else run["state"]
             return dict(state=state, guidance=guidance)
 
@@ -397,10 +405,8 @@ def investigation_handoff(db, row, run):
     elif reason in ("confirmation_not_received", "confirmation_negative"):
         next_steps.insert(0, "Review the requester’s outcome and identify the first unsuccessful step.")
     guidance = read_guidance(db, row, attempt)
-    citations = [] if guidance is None else [{
-        "source_id": guidance.source_id, "version": guidance.version, "chunk_id": guidance.id,
-        "title": guidance.title,
-    }]
+    support = supporting_evidence(db, requester_scope(row), guidance) if guidance else None
+    citations = [] if support is None else [citation_summary(source) for source in [guidance, *support]]
     return {
         "overview": {key: row[key] for key in ("reference", "summary", "description", "reported_impact", "status")},
         "confidence": {"estimate": attempt["confidence"] if attempt else None, "kind": "uncalibrated_estimate"},
@@ -439,8 +445,13 @@ def direct_evidence(id: UUID, source_id: str, version: int, chunk_id: UUID, requ
         if evidence is None and actor.role == "engineer":
             run = investigation_run(db, row)
             current = read_guidance(db, row, attempt_for(db, run["id"])) if run else None
-            if current and (current.source_id, current.version, current.id) == (source_id, version, chunk_id):
-                evidence = current
+            if current:
+                support = supporting_evidence(db, requester_scope(row), current)
+                if support is not None:
+                    for candidate in [current, *support]:
+                        if (candidate.source_id, candidate.version, candidate.id) == (source_id, version, chunk_id):
+                            evidence = read_citation(db, requester_scope(row), citation)
+                            break
         if evidence is None:
             missing()
         return dict(evidence)

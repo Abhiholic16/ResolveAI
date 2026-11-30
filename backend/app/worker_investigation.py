@@ -7,7 +7,7 @@ from uuid import uuid5
 from sqlalchemy import text
 
 from app.ai_provider import ProviderError, SyntheticText
-from app.applicability import relevant_approvals
+from app.applicability import relevant_approvals, supporting_evidence
 from app.evidence import Citation, EvidenceScope, read_citation, search
 from app.human_waits import _event, open_wait
 
@@ -146,6 +146,9 @@ def approved_candidate(store, lease, ticket, provider, embedding_model):
                 return None, "evidence_missing", None
             if not approval_still_current(db, scope, citation, investigation_reports(db, ticket, lease.run)):
                 return None, "evidence_revoked", None
+            support = supporting_evidence(db, scope, row)
+            if support is None:
+                return None, "evidence_revoked", None
             reserved = db.scalar(text("""
                 UPDATE workflow_runs SET decision_calls = decision_calls + 1
                 WHERE id = :run AND decision_calls < 6 RETURNING decision_calls
@@ -153,21 +156,23 @@ def approved_candidate(store, lease, ticket, provider, embedding_model):
             if reserved is None:
                 return None, "decision_limit", None
         deadline = monotonic() + min(21, float(store.budget_remaining(lease)))
-        decision = provider.decide(SyntheticText(json.dumps({
-            "report": facts, "evidence": [{"id": str(row.id), "category": row.category, "approved_procedure": row.body}],
-        })), deadline)
+        evidence = [{"id": str(row.id), "category": row.category, "approved_procedure": row.body}]
+        evidence.extend({"id": str(source.id), "required_support": source.body} for source in support)
+        decision = provider.decide(SyntheticText(json.dumps({"report": facts, "evidence": evidence})), deadline)
     except ProviderError as error:
         return None, error.code, None
 
-    if (decision.action != "suggest" or decision.category != row.category
-            or decision.evidence_ids != [row.id] or decision.missing_facts):
+    approved_ids = {row.id, *(source.id for source in support)}
+    if (decision.action != "suggest" or decision.category != row.category or decision.missing_facts
+            or set(decision.evidence_ids) != approved_ids or len(decision.evidence_ids) != len(approved_ids)):
         return None, "model_abstained", decision.confidence
     return citation, "applicable_procedure", decision.confidence
 
 
 def approval_still_current(db, scope, citation, reports):
     matches = [match for match in relevant_approvals(db, scope, reports) if not match.missing]
-    return len(matches) == 1 and matches[0].row.id == citation.chunk_id
+    return (len(matches) == 1 and matches[0].row.id == citation.chunk_id
+            and supporting_evidence(db, scope, matches[0].row) is not None)
 
 
 def investigate(store, lease, provider, embedding_model, sequence):

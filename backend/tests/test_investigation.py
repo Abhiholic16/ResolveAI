@@ -305,3 +305,51 @@ def test_uncertain_or_governed_approvals_do_not_call_provider(investigation, var
     finally:
         with worker.engine.begin() as db:
             db.execute(text("UPDATE evidence_documents SET revoked_at=now() WHERE source_id=:source"), {"source": source})
+
+
+@pytest.mark.parametrize("revoke_before_confirmation", [False, True])
+def test_supporting_citation_is_required_through_confirmation(investigation, revoke_before_confirmation):
+    import json
+
+    http, worker, auth = investigation
+
+    class SupportingProvider:
+        def embed(self, data, deadline):
+            return [1.0] + [0.0] * 767
+
+        def decide(self, data, deadline):
+            primary, support = json.loads(data.value)["evidence"]
+            assert "cannot modify the current project" in support["required_support"]
+            return Decision(action="suggest", category="software_apps", evidence_ids=[primary["id"], support["id"]],
+                            rationale="The approved procedure and safety reference apply.", missing_facts=[])
+
+    provider = SupportingProvider()
+    path = submit(http, auth, "Mica Render displays MR-229: blank preview in read-only mode.")
+    work(worker, provider)
+    url = TICKETS + path
+    guidance = http.get(url + "/investigation").json()["guidance"]
+    assert guidance["version"] == 2
+    support, = guidance["supporting_citations"]
+    assert support["source_id"] == "mica-render-read-only-reference"
+    citation_path = f"{url}/evidence/{support['source_id']}/{support['version']}/{support['chunk_id']}"
+    assert http.get(citation_path).json()["section_id"] == "safety:1"
+    wait = http.get(url).json()["active_wait"]
+    try:
+        if revoke_before_confirmation:
+            with worker.engine.begin() as db:
+                db.execute(text("""
+                    UPDATE evidence_documents SET revoked_at=now() WHERE source_id='mica-render-read-only-reference'
+                """))
+            assert http.get(citation_path).status_code == 404
+            assert http.get(url + "/investigation").json()["guidance"] is None
+        assert post(http, path + "/messages", {
+            "body": "It works.", "audience": "public", "confirmed": True, "wait_id": wait["id"],
+        }, auth).json()["advanced_wait"]
+        work(worker, provider)
+        assert http.get(url).json()["status"] == ("in_progress" if revoke_before_confirmation else "resolved")
+    finally:
+        if revoke_before_confirmation:
+            with worker.engine.begin() as db:
+                db.execute(text("""
+                    UPDATE evidence_documents SET revoked_at=NULL WHERE source_id='mica-render-read-only-reference'
+                """))

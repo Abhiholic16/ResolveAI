@@ -267,5 +267,81 @@
       "resolution": "Open the built-in sample preview to check whether the preview pane renders.",
       "observed_outcome": "The previous employee confirmed that the issue stopped."
     }
+  },
+  {
+    "category": "software_apps",
+    "provenance": "reviewed-fictional",
+    "source_id": "mica-render-guide",
+    "version": 2,
+    "title": "Mica Render MR-229",
+    "kind": "kb",
+    "policy": "self_help",
+    "sections": [
+      {
+        "id": "checks",
+        "heading": "Safe check",
+        "paragraphs": [
+          "Mica Render shows MR-229: preview turns blank on read-only mode.",
+          "Open the built-in sample preview to check whether the preview pane renders."
+        ],
+        "applicability": {
+          "service": [
+            "Mica Render"
+          ],
+          "required": [
+            {
+              "kind": "error_code",
+              "alternatives": [
+                "MR-229"
+              ]
+            },
+            {
+              "kind": "symptom",
+              "alternatives": [
+                "preview turns blank",
+                "blank preview"
+              ]
+            },
+            {
+              "kind": "environment",
+              "alternatives": [
+                "read-only mode"
+              ]
+            }
+          ],
+          "excluded": [
+            "edit mode"
+          ],
+          "authority": "service_owner",
+          "risk": "read_only",
+          "confirmation": "employee",
+          "supporting_sections": [
+            {
+              "source_id": "mica-render-read-only-reference",
+              "version": 1,
+              "section_id": "safety:1"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "source_id": "mica-render-read-only-reference",
+    "version": 1,
+    "category": "software_apps",
+    "kind": "kb",
+    "policy": "self_help",
+    "provenance": "reviewed-fictional",
+    "title": "Mica Render sample preview safety reference",
+    "sections": [
+      {
+        "id": "safety",
+        "heading": "Read-only mode behavior",
+        "paragraphs": [
+          "In Mica Render read-only mode, the built-in sample preview opens separately and cannot modify the current project."
+        ]
+      }
+    ]
   }
 ]

@@ -116,4 +116,16 @@ test('reviewed paraphrases retrieve guidance in Identity, Collaboration and Appl
     await expect(page.getByRole('link', { name: new RegExp('^' + title + '.*version 2$') })).toBeVisible({ timeout: 32_000 })
     await expect(page.getByRole('button', { name: 'Yes, resolved' })).toBeVisible()
   }
+
+  await page.goto('/tickets/new')
+  await page.getByLabel('Summary').fill('Development preview with linked safety evidence')
+  await page.getByLabel('Description').fill('Mica Render displays MR-229: blank preview in read-only mode.')
+  await page.getByLabel('Reported impact').selectOption('individual')
+  await page.getByRole('button', { name: 'Submit ticket' }).press('Enter')
+  const support = page.getByRole('link', { name: /Mica Render sample preview safety reference.*version 1/ })
+  await expect(support).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByRole('link', { name: /Mica Render MR-229.*version 2/ })).toBeVisible()
+  const direct = await page.request.get((await support.getAttribute('href'))!)
+  expect(direct.ok()).toBeTruthy()
+  expect((await direct.json()).section_id).toBe('safety:1')
 })

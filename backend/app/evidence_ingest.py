@@ -76,6 +76,9 @@ class EvidenceDocument(BaseModel):
                     raise ValueError("action approval requires categorized employee knowledge")
                 if len(list(section_chunks(section.paragraphs))) != 1:
                     raise ValueError("an approved procedure must fit in one complete chunk")
+                if any(ref.source_id == self.source_id and ref.section_id == f"{section.id}:1"
+                       for ref in section.applicability.supporting_sections):
+                    raise ValueError("an approved procedure cannot cite itself as support")
                 SyntheticText(section.applicability.model_dump_json())
             SyntheticText(section.heading)
             for paragraph in section.paragraphs:
@@ -132,8 +135,15 @@ def document_chunks(document: EvidenceDocument):
         return
     for section in document.sections:
         for index, body in enumerate(section_chunks(section.paragraphs), 1):
-            payload = {"applicability": section.applicability.model_dump()} if section.applicability else {}
+            payload = {"applicability": approval_contents(section.applicability.model_dump())} if section.applicability else {}
             yield f"{section.id}:{index}", f"{document.title} — {section.heading}", body, payload
+
+
+def approval_contents(metadata):
+    # Adding an empty optional field must preserve existing immutable version hashes.
+    if not metadata["supporting_sections"]:
+        del metadata["supporting_sections"]
+    return metadata
 
 
 def ingest(connection: Connection, organization: str, documents: list[EvidenceDocument]) -> int:
@@ -150,6 +160,8 @@ def ingest(connection: Connection, organization: str, documents: list[EvidenceDo
         for section in content["sections"]:
             if section["applicability"] is None:
                 del section["applicability"]
+            else:
+                approval_contents(section["applicability"])
         content_hash = digest(content)
         existing = connection.execute(text("""
             SELECT content_hash FROM evidence_documents

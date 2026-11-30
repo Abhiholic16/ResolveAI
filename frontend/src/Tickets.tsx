@@ -229,16 +229,18 @@ function Conversation({ session, ticket, staff }: { session: Session; ticket: Ti
 }
 
 type Citation = { source_id: string; version: number; chunk_id: string; title: string; body: string }
+type CitationLink = Omit<Citation, 'body'>
 type HistoricalMatch = {
   id: string; source_id: string; version: number; title: string; body: string
   payload: { root_cause: string; resolution: string; observed_outcome: string }
 }
 type InvestigationData = {
-  state: string; guidance?: Citation | null; reason?: string; matches?: HistoricalMatch[]
+  state: string; guidance?: (Citation & { supporting_citations?: CitationLink[] }) | null
+  reason?: string; matches?: HistoricalMatch[]
   decision_calls?: number; diagnostic_reads?: number
   handoff?: {
     confidence: { estimate: number | null; kind: 'uncalibrated_estimate' }
-    verified_citations: Omit<Citation, 'body'>[]
+    verified_citations: CitationLink[]
     actions: { step_key: string; outcome: string }[]
     observed_results: { kind: string; outcome: string | null; confirmed: boolean | null }[]
     rationale: string
@@ -288,6 +290,11 @@ function Investigation({ session, ticket, staff }: { session: Session; ticket: T
         <p><a className="text-link" href={sourcePath(guide.source_id, guide.version, guide.chunk_id)}>
           {guide.title}, version {guide.version}
         </a></p>
+        {guide.supporting_citations?.map(source => <p key={source.chunk_id}>
+          <a className="text-link" href={sourcePath(source.source_id, source.version, source.chunk_id)}>
+            {source.title}, version {source.version}
+          </a>
+        </p>)}
       </>}
       {canConfirm && <>
         <p>{wait.question} Reply by {date(wait.deadline)}.</p>

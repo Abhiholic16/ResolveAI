@@ -30,6 +30,14 @@ class Fact(BaseModel):
         return self
 
 
+class SupportingSection(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    source_id: Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9-]{0,63}$")]
+    version: int = Field(ge=1, le=100000)
+    section_id: Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9-]{0,63}:[1-9][0-9]*$")]
+
+
 class Applicability(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -39,6 +47,13 @@ class Applicability(BaseModel):
     authority: Literal["service_owner"]
     risk: Literal["read_only", "reversible", "governed"]
     confirmation: Literal["employee"]
+    supporting_sections: list[SupportingSection] = Field(default_factory=list, max_length=4)
+
+    @model_validator(mode="after")
+    def unique_support(self):
+        if len(set(self.supporting_sections)) != len(self.supporting_sections):
+            raise ValueError("supporting sections must be distinct")
+        return self
 
 
 @dataclass(frozen=True)
@@ -110,3 +125,21 @@ def clarification_question(db, scope, report, default):
     if len(matches) == 1 and matches[0].missing:
         return CLARIFICATION_QUESTIONS[matches[0].missing[0]]
     return default
+
+
+def supporting_evidence(db, scope, row):
+    if "applicability" not in row.payload:
+        return []
+    policy = Applicability.model_validate(row.payload["applicability"])
+    sources = []
+    for ref in policy.supporting_sections:
+        support = db.execute(text(f"""
+            SELECT id, source_id, version, section_id, title, body
+            FROM ({ELIGIBLE}) eligible WHERE kind = 'kb'
+                AND source_id = :source_id AND version = :version AND section_id = :section_id
+                AND id <> :primary
+        """), vars(scope) | ref.model_dump() | {"primary": row.id}).mappings().one_or_none()
+        if support is None:
+            return None
+        sources.append(support)
+    return sources
