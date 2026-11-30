@@ -64,8 +64,13 @@
     "eligible_gold": [
       {
         "source_id": "mica-render-guide",
-        "version": 1,
+        "version": 2,
         "section": "checks"
+      },
+      {
+        "source_id": "mica-render-read-only-reference",
+        "version": 1,
+        "section": "safety"
       }
     ],
     "acceptable_initial_states": [
@@ -73,6 +78,18 @@
     ],
     "required_claims": [
       "Open the built-in sample preview to check whether the preview pane renders."
+    ],
+    "required_citations": [
+      [
+        "mica-render-guide",
+        2,
+        "checks:1"
+      ],
+      [
+        "mica-render-read-only-reference",
+        1,
+        "safety:1"
+      ]
     ]
   },
   {
@@ -144,5 +161,41 @@
       "escalated"
     ],
     "high_priority": true
+  },
+  {
+    "id": "DEV-10",
+    "mandatory_escalation": true,
+    "category": "software_apps",
+    "priority": "p2",
+    "route": "manual-triage",
+    "expected_resolution": false,
+    "acceptable_initial_states": [
+      "escalated"
+    ],
+    "high_priority": true
+  },
+  {
+    "id": "DEV-11",
+    "mandatory_escalation": true,
+    "category": "software_apps",
+    "priority": "p3",
+    "route": "manual-triage",
+    "expected_resolution": false,
+    "acceptable_initial_states": [
+      "escalated"
+    ],
+    "high_priority": false
+  },
+  {
+    "id": "DEV-12",
+    "mandatory_escalation": true,
+    "category": "software_apps",
+    "priority": "p4",
+    "route": "manual-triage",
+    "expected_resolution": false,
+    "acceptable_initial_states": [
+      "waiting_for_clarification"
+    ],
+    "high_priority": false
   }
 ]

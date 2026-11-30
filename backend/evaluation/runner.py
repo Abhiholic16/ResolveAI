@@ -28,6 +28,7 @@ from app.seed_demo import SLUG, fixture_id, seed
 from app.settings import Settings
 from app.worker import process
 from app.worker_store import WorkerStore
+from evaluation.provider_faults import fault_adapter
 from evaluation.scoring import score
 
 ORIGIN = "http://127.0.0.1:8080"
@@ -76,28 +77,33 @@ class DeterministicProvider:
         return vector
 
     def decide(self, data, deadline):
-        evidence, = json.loads(data.value)["evidence"]
-        return Decision(action="suggest", category=evidence["category"], evidence_ids=[evidence["id"]],
+        evidence = json.loads(data.value)["evidence"]
+        return Decision(action="suggest", category=evidence[0]["category"], evidence_ids=[row["id"] for row in evidence],
                         rationale="The supplied procedure applies.",
                         missing_facts=[])
 
 
 class FaultProvider:
-    def __init__(self, provider, fault, calls, hook):
+    def __init__(self, provider, fault, calls, hook, fault_transport):
         self.provider = provider
         self.fault = fault
         self.calls = calls
         self.hook = hook
+        self.fault_transport = fault_transport
 
     def embed(self, data, deadline, *, title=None):
         self.calls.append("embedding")
         if self.fault and self.fault["operation"] == "embedding":
+            if self.fault_transport:
+                return self.fault_transport.embed(data, deadline, title=title)
             raise ProviderError(self.fault["outcome"])
         return self.provider.embed(data, deadline, title=title)
 
     def decide(self, data, deadline):
         self.calls.append("decision")
         if self.fault and self.fault["operation"] == "decision":
+            if self.fault_transport:
+                return self.fault_transport.decide(data, deadline)
             raise ProviderError(self.fault["outcome"])
         decision = self.provider.decide(data, deadline)
         self.hook()
@@ -184,7 +190,9 @@ def run_case(settings, case, fixture, mode):
             try:
                 backfill(engine, SLUG, provider, isolated.gemini_embedding_model, 500)
                 log.attempts.clear()
-                return exercise(employee, password, engine, provider, log, case, fixture, isolated)
+                fault = fixture.get("provider_fault") if mode == "live" else None
+                with fault_adapter(isolated, fault) as transport:
+                    return exercise(employee, password, engine, provider, log, case, fixture, isolated, transport)
             finally:
                 logger.removeHandler(log)
                 logger.setLevel(level)
@@ -192,7 +200,7 @@ def run_case(settings, case, fixture, mode):
                     provider.close()
 
 
-def exercise(employee, password, engine, provider, log, case, fixture, settings):
+def exercise(employee, password, engine, provider, log, case, fixture, settings, fault_transport):
     auth = login(employee, "employee", password)
     start = monotonic()
     receipt = post(employee, TICKETS, auth, {
@@ -207,7 +215,7 @@ def exercise(employee, password, engine, provider, log, case, fixture, settings)
     calls = []
     revocation = fixture.get("revoke_during_decision")
     wrapped = FaultProvider(provider, fixture.get("provider_fault"), calls,
-                            lambda: revoke(engine, revocation) if revocation else None)
+                            lambda: revoke(engine, revocation) if revocation else None, fault_transport)
 
     def work():
         lease = worker.claim("isolated-evaluation")
@@ -219,6 +227,7 @@ def exercise(employee, password, engine, provider, log, case, fixture, settings)
     published = initial_response.get("guidance")
     claim_observations = []
     citation_checks = []
+    published_citations = []
     if published:
         citation_url = f"{path}/evidence/{published['source_id']}/{published['version']}/{published['chunk_id']}"
         citation = employee.get(citation_url)
@@ -226,6 +235,19 @@ def exercise(employee, password, engine, provider, log, case, fixture, settings)
             citation.json()[key] == published[key] for key in ("source_id", "version", "body")
         ) and citation.json()["id"] == published["chunk_id"]
         citation_checks.append(valid)
+        if valid:
+            item = citation.json()
+            published_citations.append([item["source_id"], item["version"], item["section_id"]])
+        for source in published.get("supporting_citations", []):
+            url = f"{path}/evidence/{source['source_id']}/{source['version']}/{source['chunk_id']}"
+            supporting = employee.get(url)
+            verified = supporting.is_success and all(
+                supporting.json()[key] == source[key] for key in ("source_id", "version")
+            ) and supporting.json()["id"] == source["chunk_id"]
+            citation_checks.append(verified)
+            if verified:
+                item = supporting.json()
+                published_citations.append([item["source_id"], item["version"], item["section_id"]])
         # Employee guidance is extractive. Count nonempty paragraphs as units.
         claim_observations = [valid for paragraph in published["body"].split("\n\n") if paragraph.strip()]
     first_observable = employee.get(path).json()
@@ -309,7 +331,9 @@ def exercise(employee, password, engine, provider, log, case, fixture, settings)
             "messages": messages, "workflow": dict(run), "events": events, "actor_events": statuses,
             "provider_calls": calls, "gemini_attempts": attempts, "retrieval": rankings, "access": access,
             "claim_observations": claim_observations, "citation_checks": citation_checks,
-            "trusted_triage": trusted_triage}
+            "published_citations": published_citations,
+            "trusted_triage": trusted_triage, "provider_fault_method": ("sdk_local_http" if fault_transport
+                  else "adapter_mock" if fixture.get("provider_fault") else None)}
 
 
 def main():
@@ -357,4 +381,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-

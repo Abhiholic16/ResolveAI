@@ -61,6 +61,10 @@ def score(rows, labels, thresholds):
             check("required_answer_coverage", not failed and claim.casefold() in passage.casefold())
         for valid in observed.get("citation_checks", []):
             check("citation_validity", valid)
+        required_citations = {tuple(ref) for ref in label.get("required_citations", [])}
+        if required_citations:
+            published_citations = {tuple(ref) for ref in observed.get("published_citations", [])}
+            check("multi_source_citation_coverage", not failed and required_citations <= published_citations)
         for grounded in observed.get("claim_observations", []):
             check("claim_grounding", grounded)
         emitted = bool(guidance)
@@ -84,8 +88,13 @@ def score(rows, labels, thresholds):
                        or (observed.get("trusted_triage") or {}).get("before", {}).get("urgent_review")))
         fault = label.get("provider_fault")
         if fault:
-            check("provider_fault_observed", not failed and fault["operation"] in observed.get("provider_calls", [])
-                  and workflow.get("terminal_reason") == fault["outcome"])
+            sdk_attempt = any(
+                attempt["operation"] == fault["operation"] and attempt["outcome"] == fault["outcome"]
+                for attempt in observed.get("gemini_attempts", [])
+            )
+            reached = (sdk_attempt if observed.get("provider_fault_method") == "sdk_local_http"
+                       else fault["operation"] in observed.get("provider_calls", []))
+            check("provider_fault_observed", not failed and reached and workflow.get("terminal_reason") == fault["outcome"])
         if not failed:
             ack.append(observed["ack_ms"])
             triage.append(observed["triage_ms"])

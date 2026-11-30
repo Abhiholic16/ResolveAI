@@ -43,5 +43,20 @@
     "id": "DEV-09",
     "report": "The synthetic scheduling display has stopped for every dispatch team.",
     "reported_impact": "broad"
+  },
+  {
+    "id": "DEV-10",
+    "report": "The synthetic roster display has stopped for the dispatch team.",
+    "reported_impact": "team"
+  },
+  {
+    "id": "DEV-11",
+    "report": "The training tally board gives a blank result before the workshop.",
+    "reported_impact": "team"
+  },
+  {
+    "id": "DEV-12",
+    "report": "One training note preview is blank in the archive view.",
+    "reported_impact": "individual"
   }
 ]

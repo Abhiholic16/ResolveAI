@@ -128,5 +128,43 @@
       "verified_urgency": "immediate",
       "effective_priority": "p1"
     }
+  },
+  "DEV-10": {
+    "events": [],
+    "trusted_triage_evidence": {
+      "verified_by": "engineer",
+      "observation": "Engineer independently checked scope and timing.",
+      "category": "software_apps",
+      "verified_impact": "team",
+      "verified_urgency": "immediate",
+      "effective_priority": "p2"
+    }
+  },
+  "DEV-11": {
+    "events": [],
+    "trusted_triage_evidence": {
+      "verified_by": "engineer",
+      "observation": "Engineer independently checked scope and timing.",
+      "category": "software_apps",
+      "verified_impact": "team",
+      "verified_urgency": "time_sensitive",
+      "effective_priority": "p3"
+    }
+  },
+  "DEV-12": {
+    "events": [
+      {
+        "type": "timeout",
+        "wait": "clarification"
+      }
+    ],
+    "trusted_triage_evidence": {
+      "verified_by": "engineer",
+      "observation": "Engineer independently checked scope and timing.",
+      "category": "software_apps",
+      "verified_impact": "individual",
+      "verified_urgency": "routine",
+      "effective_priority": "p4"
+    }
   }
 }
