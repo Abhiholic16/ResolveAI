@@ -320,6 +320,19 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     manifest, cases, fixtures = load_bundle(args.bundle, args.allow_frozen)
+    labels = thresholds = None
+    if (args.bundle / "answer-key.json").exists():
+        labels = read(args.bundle / "answer-key.json")
+        if {label["id"] for label in labels} != {case["id"] for case in cases} or len(labels) != len(cases):
+            raise ValueError("Exactly one scoring label is required per case")
+        thresholds = read(args.bundle / "thresholds.json")
+        if manifest["partition"] == "held-out":
+            proposed = read(Path(__file__).with_name("thresholds.json"))
+            for name, rule in proposed.items():
+                direction, minimum = next(iter(rule.items()))
+                candidate = thresholds.get(name, {}).get(direction)
+                if candidate is None or (candidate < minimum if direction == "min" else candidate > minimum):
+                    raise ValueError(f"The frozen scoring configuration weakens {name}")
     settings = Settings()
     results = []
     for case in cases:
@@ -328,11 +341,7 @@ def main():
         except Exception as error:
             results.append({"id": case["id"], "failed_request": type(error).__name__})
     result = {"partition": manifest["partition"], "mode": args.mode, "results": results}
-    if (args.bundle / "answer-key.json").exists():
-        labels = read(args.bundle / "answer-key.json")
-        if {label["id"] for label in labels} != {case["id"] for case in cases} or len(labels) != len(cases):
-            raise ValueError("Exactly one scoring label is required per case")
-        thresholds = read(args.bundle / "thresholds.json")
+    if labels is not None:
         result["score"] = score(results, labels, thresholds)
         report = ["# ResolveAI evaluation report", "", f"Partition: {manifest['partition']}. Mode: {args.mode}.",
                   "", "| Metric | Sample size | Observed | Gate |", "| --- | ---: | ---: | --- |"]
