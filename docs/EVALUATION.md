@@ -172,3 +172,17 @@ The isolated development database accepted 15 new historical records and zero on
 The PostgreSQL tests exercise FR-06 and part of AC-06 with exact direct citations. They cover employee access and staff isolation, unclaimed and differently assigned tickets, revoked sources, superseded versions, and disallowed roles. The development corpus tests verify that the five categories each have four historical records and that each historical ticket has one logical retrieval record. Chunk boundary tests use the deterministic local token counts. These checks and the live backfill do not measure held-out retrieval or end-to-end workflow quality.
 
 The full isolated PostgreSQL backend suite passed 50 tests, with two opt-in live tests skipped. The separately enabled Gemini adapter suite passed all eight tests, including both live calls. The worker regression suite still exercises the Phase 2 graph. The hosted workflow now expects the evidence migration at head and mounts the corpus for the containerized test run.
+
+### Four-query live retrieval smoke
+
+Ran `python -m app.retrieval_smoke` in a disposable backend container on the isolated Compose network with `POSTGRES_HOST=db` and the ignored `.env` passed through Docker's `--env-file`. The comparator uses four known development queries, one for each employee-visible guide, and reuses each live query embedding for the semantic and hybrid modes. All three modes read the same PostgreSQL snapshot of the development corpus and use the same employee scope.
+
+| Mode | Hit Rate@5 | Recall@5 | MRR within five returned chunks | Exact retrieved citations resolved | Median database search |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Keyword and exact terms | 4/4 | 1.00 | 1.00 | 17/17 | 2.94 ms |
+| Semantic | 4/4 | 1.00 | 1.00 | 20/20 | 2.27 ms |
+| Hybrid RRF | 4/4 | 1.00 | 1.00 | 20/20 | 2.29 ms |
+
+Four query embeddings took 412.50–558.74 ms each. These search timings come from a shared connection after embedding and exclude citation rereads. Each query had one gold version, so Hit Rate and Recall coincide. Version ranks use the first chunk per version. The smoke observed zero failed searches and no inaccessible retrieved chunks. The embedding response supplied no token accounting, so tokens and cost are unreported. The sample contains no generation or workflow decisions. EVAL-120, claim entailment, decision and resolution correctness, abstention and release safety remain unmeasured.
+
+Separately, the real Gemini SDK in a network-disabled container returned the typed `unavailable` result during generation. Durable intake, crash replay and malformed adapter responses passed in their respective regression suites. The outage probe covered the SDK boundary.
