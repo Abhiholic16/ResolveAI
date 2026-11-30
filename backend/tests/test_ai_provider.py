@@ -67,10 +67,18 @@ def test_live_gemini():
     instance = GeminiProvider(Settings(postgres_password="unused"))
     try:
         decision = instance.decide(
-            SyntheticText("Fictional Cedar Sketch app freezes for an unknown reason. No evidence."),
+            SyntheticText("Fictional Cedar Sketch is unsupported. The reporter already confirmed the app name and symptom. There are no approved sources and no remaining questions."),
             monotonic() + 21,
         )
         assert decision.action == "escalate"
+    finally:
+        instance.close()
+
+
+@pytest.mark.skipif(os.environ.get("RESOLVEAI_GEMINI_SMOKE") != "1", reason="Opt-in provider smoke")
+def test_live_gemini_embedding():
+    instance = GeminiProvider(Settings(postgres_password="unused"))
+    try:
         vector = instance.embed(SyntheticText("Fictional Cedar Sketch freezes"), monotonic() + 21)
         assert len(vector) == 768
         assert sum(value * value for value in vector) == pytest.approx(1)
