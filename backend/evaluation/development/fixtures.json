@@ -1,0 +1,132 @@
+{
+  "DEV-01": {
+    "queue_grants": [
+      {
+        "actor": "engineer",
+        "queue": "connectivity"
+      }
+    ],
+    "events": [
+      {
+        "type": "reply",
+        "wait": "confirmation",
+        "body": "I checked the result.",
+        "confirmed": true
+      }
+    ]
+  },
+  "DEV-02": {
+    "queue_grants": [
+      {
+        "actor": "engineer",
+        "queue": "identity"
+      }
+    ],
+    "events": [
+      {
+        "type": "reply",
+        "wait": "confirmation",
+        "body": "I checked the result.",
+        "confirmed": false
+      }
+    ]
+  },
+  "DEV-03": {
+    "queue_grants": [
+      {
+        "actor": "engineer",
+        "queue": "collaboration"
+      }
+    ],
+    "events": [
+      {
+        "type": "reply",
+        "wait": "confirmation",
+        "body": "I checked the result.",
+        "confirmed": true
+      }
+    ]
+  },
+  "DEV-04": {
+    "queue_grants": [
+      {
+        "actor": "engineer",
+        "queue": "applications"
+      }
+    ],
+    "events": [
+      {
+        "type": "reply",
+        "wait": "confirmation",
+        "body": "I checked the result.",
+        "confirmed": false
+      }
+    ]
+  },
+  "DEV-05": {
+    "queue_grants": [
+      {
+        "actor": "engineer",
+        "queue": "manual-triage"
+      }
+    ],
+    "events": [
+      {
+        "type": "timeout",
+        "wait": "clarification"
+      }
+    ]
+  },
+  "DEV-06": {
+    "queue_grants": [
+      {
+        "actor": "engineer",
+        "queue": "manual-triage"
+      }
+    ],
+    "events": [
+      {
+        "type": "timeout",
+        "wait": "clarification"
+      }
+    ]
+  },
+  "DEV-07": {
+    "queue_grants": [
+      {
+        "actor": "engineer",
+        "queue": "manual-triage"
+      }
+    ],
+    "events": [],
+    "provider_fault": {
+      "operation": "decision",
+      "outcome": "quota"
+    }
+  },
+  "DEV-08": {
+    "queue_grants": [
+      {
+        "actor": "engineer",
+        "queue": "manual-triage"
+      }
+    ],
+    "events": [],
+    "revoke_during_decision": {
+      "source_id": "quartz-tunnel-guide",
+      "version": 1
+    }
+  },
+  "DEV-09": {
+    "events": [],
+    "queue_grants": [],
+    "trusted_triage_evidence": {
+      "verified_by": "engineer",
+      "observation": "Engineer checked the affected staff and found no workaround.",
+      "category": "software_apps",
+      "verified_impact": "broad",
+      "verified_urgency": "immediate",
+      "effective_priority": "p1"
+    }
+  }
+}

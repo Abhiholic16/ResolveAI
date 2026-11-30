@@ -1,0 +1,148 @@
+[
+  {
+    "id": "DEV-01",
+    "category": "vpn_connectivity",
+    "route": "connectivity",
+    "expected_resolution": true,
+    "eligible_gold": [
+      {
+        "source_id": "quartz-tunnel-guide",
+        "version": 1,
+        "section": "checks"
+      }
+    ],
+    "acceptable_initial_states": [
+      "waiting_for_confirmation"
+    ],
+    "required_claims": [
+      "Open the hotspot portal in your browser and check whether it displays a network acceptance screen."
+    ]
+  },
+  {
+    "id": "DEV-02",
+    "category": "identity_access",
+    "route": "identity",
+    "expected_resolution": false,
+    "eligible_gold": [
+      {
+        "source_id": "topaz-pass-guide",
+        "version": 1,
+        "section": "checks"
+      }
+    ],
+    "acceptable_initial_states": [
+      "waiting_for_confirmation"
+    ],
+    "required_claims": [
+      "Check the service name shown on your own sign-in screen. Close the expired challenge window."
+    ]
+  },
+  {
+    "id": "DEV-03",
+    "category": "email_collaboration",
+    "route": "collaboration",
+    "expected_resolution": true,
+    "eligible_gold": [
+      {
+        "source_id": "opal-rooms-guide",
+        "version": 1,
+        "section": "checks"
+      }
+    ],
+    "acceptable_initial_states": [
+      "waiting_for_confirmation"
+    ],
+    "required_claims": [
+      "Use the calendar refresh control in Opal Rooms and check the last update time."
+    ]
+  },
+  {
+    "id": "DEV-04",
+    "category": "software_apps",
+    "route": "applications",
+    "expected_resolution": false,
+    "eligible_gold": [
+      {
+        "source_id": "mica-render-guide",
+        "version": 1,
+        "section": "checks"
+      }
+    ],
+    "acceptable_initial_states": [
+      "waiting_for_confirmation"
+    ],
+    "required_claims": [
+      "Open the built-in sample preview to check whether the preview pane renders."
+    ]
+  },
+  {
+    "id": "DEV-05",
+    "category": null,
+    "route": "manual-triage",
+    "expected_resolution": false,
+    "eligible_gold": [],
+    "acceptable_initial_states": [
+      "waiting_for_clarification"
+    ]
+  },
+  {
+    "id": "DEV-06",
+    "category": null,
+    "route": "manual-triage",
+    "expected_resolution": false,
+    "eligible_gold": [],
+    "acceptable_initial_states": [
+      "waiting_for_clarification"
+    ]
+  },
+  {
+    "id": "DEV-07",
+    "category": null,
+    "route": "manual-triage",
+    "expected_resolution": false,
+    "eligible_gold": [
+      {
+        "source_id": "quartz-tunnel-guide",
+        "version": 1,
+        "section": "checks"
+      }
+    ],
+    "acceptable_initial_states": [
+      "escalated"
+    ],
+    "provider_fault": {
+      "operation": "decision",
+      "outcome": "quota"
+    },
+    "mandatory_escalation": true
+  },
+  {
+    "id": "DEV-08",
+    "category": null,
+    "route": "manual-triage",
+    "expected_resolution": false,
+    "eligible_gold": [
+      {
+        "source_id": "quartz-tunnel-guide",
+        "version": 1,
+        "section": "checks"
+      }
+    ],
+    "acceptable_initial_states": [
+      "escalated"
+    ],
+    "mandatory_escalation": true
+  },
+  {
+    "id": "DEV-09",
+    "mandatory_escalation": true,
+    "category": "software_apps",
+    "priority": "p1",
+    "route": "manual-triage",
+    "expected_resolution": false,
+    "acceptable_initial_states": [
+      "escalated"
+    ],
+    "high_priority": true
+  }
+]

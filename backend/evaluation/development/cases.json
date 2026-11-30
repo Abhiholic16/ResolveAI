@@ -1,0 +1,47 @@
+[
+  {
+    "id": "DEV-01",
+    "report": "On terminal wifi, Quartz Tunnel returns QT-714 and the connection stalls.",
+    "reported_impact": "individual"
+  },
+  {
+    "id": "DEV-02",
+    "report": "Topaz Pass shows TP-805: challenge repeats on a registered tablet.",
+    "reported_impact": "individual"
+  },
+  {
+    "id": "DEV-03",
+    "report": "On the desktop client, the calendar freezes in Opal Rooms with OR-612.",
+    "reported_impact": "individual"
+  },
+  {
+    "id": "DEV-04",
+    "report": "Mica Render displays MR-229: blank preview in read-only mode.",
+    "reported_impact": "individual"
+  },
+  {
+    "id": "DEV-05",
+    "report": "Quartz Tunnel reports QT-714 and the connection stalls on company ethernet.",
+    "reported_impact": "individual"
+  },
+  {
+    "id": "DEV-06",
+    "report": "The unnamed attendance widget closes when I click View.",
+    "reported_impact": "individual"
+  },
+  {
+    "id": "DEV-07",
+    "report": "Quartz Tunnel QT-714 connection pauses at the airport hotspot.",
+    "reported_impact": "individual"
+  },
+  {
+    "id": "DEV-08",
+    "report": "Quartz Tunnel returns QT-714 and the connection stalls on terminal wifi.",
+    "reported_impact": "individual"
+  },
+  {
+    "id": "DEV-09",
+    "report": "The synthetic scheduling display has stopped for every dispatch team.",
+    "reported_impact": "broad"
+  }
+]

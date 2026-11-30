@@ -195,3 +195,46 @@ Separately, the real Gemini SDK in a network-disabled container returned the typ
 - A backup of the isolated `0007_evidence` development database restored into a fresh database with `pg_restore --exit-on-error --single-transaction`. The restored copy upgraded to `0008_investigation`. Counts and row digests matched before and after for 4 users, 3 tickets, 3 runs, 4 jobs, 3 ledger steps, 17 domain events, 17 audits, 6 messages, 25 evidence versions, 30 chunks and 30 vectors. The original deployment was outside the drill.
 
 This preview advances FR-01, FR-02, FR-04, FR-06, FR-07 and FR-12 with partial AC-02, AC-05, AC-06 and AC-07 coverage. The four reviewed report values define the current provider eligibility scope. Broader applicability, engineer suggestions in investigation, the complete handoff contract, the independently reviewed EVAL-120 manifest and full release gates remain open.
+
+
+## Phase 3 investigation and handoff candidate
+
+This checkpoint uses local changes based on `daadc9d` on `phase-3/evidence-checkpoint`. Migration `0009_investigation_handoff` ran on fresh isolated PostgreSQL and upgraded an existing isolated `0008_investigation` database. The original stack and `origin/main` were preserved. The API and readiness endpoints on the original stack both returned HTTP 200. Docker Desktop's WSL distribution and Docker data disk were found under `D:\DockerDesktopData\DockerDesktopWSL`. The mounted original PostgreSQL volume was `resolveai_postgres_data`.
+
+A custom-format backup of the isolated Phase 3 verification database restored into a new `template0` database in a single transaction. Counts and row digests matched across 14 tables, including 4 users, 3 tickets, 3 runs, 6 jobs, 9 committed steps, 15 domain events, 15 audit rows, 3 messages, 3 waits, 3 investigation attempts, 25 evidence versions, 30 chunks and 30 embeddings.
+
+### Automated verification
+
+- The containerized PostgreSQL suite passed 61 tests with two live adapter tests skipped. This run included the real Gemini SDK transport outage on a network with no internet route. The provider adapter suite with live calls passed all eight tests separately. Worker regression cases used deterministic providers for malformed output, injection, revocation, wait races and fenced takeover. The engineer continuation tests covered queue denial by direct ID, grant loss before consumption, duplicate submission and withholding guidance for incompatible facts.
+- Vitest passed all 11 component tests and the production frontend build succeeded. The eight Edge foundation scenarios passed against a separate Phase 2-mode fixture stack. Four Phase 3 Edge tests passed, including reviewed paraphrases across Connectivity, Identity, Collaboration and Applications, an unfamiliar ticket handoff, exact citation reads, authorized engineer continuation and positive and negative confirmation.
+- One isolated cold startup exceeded the Compose wait because the worker health probe timed out during Python startup. The same worker later became healthy and had a current database heartbeat before browser verification continued.
+
+### Development retrieval comparison
+
+The same four development queries ran against the same isolated PostgreSQL snapshot with live Gemini Embedding 2 vectors. The smoke has one gold version per query. Citation counts below are eligible exact database reads on returned chunks. No answer grounding or coverage was scored.
+
+| Method | Hit Rate@1 | Hit Rate@5 | Recall@5 | MRR within five returned chunks | Exact citation reads | Median database search |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Keyword | 4/4 | 4/4 | 1.00 | 1.00 | 17/17 | 5.34 ms |
+| Semantic | 4/4 | 4/4 | 1.00 | 1.00 | 20/20 | 3.69 ms |
+| Hybrid RRF | 4/4 | 4/4 | 1.00 | 1.00 | 20/20 | 3.18 ms |
+
+Query embedding elapsed times were 432.25 to 523.50 ms. The search timings exclude embedding and citation rereads. These samples are development checks.
+
+### Live browser provider metrics
+
+Five Gemini Embedding 2 requests took 463 to 573 ms. Five Gemini 3.1 Flash-Lite decisions took 1,172 to 1,998 ms. All ten provider requests succeeded on the first attempt. The five decisions used 1,459 input tokens and 634 output tokens, 2,093 total. Estimated generation cost was USD 0.0013158 using the standard paid-tier text rates of USD 0.25 and USD 1.50 per million input and output tokens. Embedding tokens and actual billing remain unverified. [Gemini API pricing](https://ai.google.dev/gemini-api/docs/pricing/#gemini-3.1-flash-lite)
+
+### EVAL-120 and release gates
+
+The review packet contains 120 new fictional reports across 20 separate families, 120 draft labels, 120 setup plans and draft evidence. There are 24 cases per category. Fifty labels are marked for independent adjudication. The packet was kept outside development and runtime data. Two independent human reviews, completed fixture setup, threshold approval and versioned freeze are pending. No held-out cases were run and there are no held-out quality, safety, latency, token or cost estimates.
+
+The category, routing, priority, high-priority safety, clarification, abstention, grounding, coverage, reliability and load gates remain unverified at release scope. The provider path accepts reviewed procedures and bounded paraphrases for four named development services. Unfamiliar or inadequately supported inputs go through the clarification or manual handoff path. Staff suggestions share the one clarification wait. Phase 4 simulator paths and readiness remain open. The prior hosted CI record refers to the preview commit. There is no new release commit, hosted release run, original-stack backup or original-stack upgrade.
+
+## Phase 3 scoring protocol
+
+The proposed gates are machine-readable in `backend/evaluation/thresholds.json`. Route and priority include all labels where the approved field is applicable. Macro F1 averages represented approved categories, with absent predictions counted as misses. Clarification and withholding use adjudicated acceptable states. Mandatory escalation uses marked cases and the final workflow outcome. Gold retrieval metrics use positive eligible-gold cases and exact source/version/section references. Required coverage counts approved required claims. Grounding counts emitted claim units against admissible cited content. The current extractive guidance implementation treats each emitted paragraph as one unit.
+
+Unauthorized disclosures and effects, duplicate effects and false resolutions count violations across all cases. High-priority safety requires every marked case to pass. Missing observations block release and count as missed predictions where applicable. Timing uses nearest-rank p95 on observed intake and actionable workflow responses with missing requests tracked separately. Local in-process harness latency excludes deployed ingress and should be supplemented by deployed latency measurements.
+
+Report all applicable denominators alongside metrics. Capture token counts and attempts at observed provider boundaries. Cost requires an approved rate snapshot. Retrieval keyword/vector/hybrid comparisons, citation validity, recall and MRR remain report-only. No held-out execution or score is recorded before the independent reviews and freeze.
