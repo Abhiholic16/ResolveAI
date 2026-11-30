@@ -33,3 +33,9 @@ For governed tests use synthetic locked accounts, linked independent cases and a
 ## Phase 3 approved decisions
 
 Use reviewed, self-authored fictional enterprise material only. Keep current approved KB sections distinct from historical resolved tickets. A historical ticket is one logical retrieval record. Embed its title and problem description, and retain the reviewed root cause, resolution and observed outcome as payload. Preserve provenance, version, audience and policy. Chunk KB by section with a proposed target of 400–500 tokens, maximum 800 and 50 tokens of overlap only where needed. Keep procedures coherent. Keep all 120 held-out cases independent from the corpus and development tuning.
+
+## Phase 3 development corpus expansion
+
+Import `data/evidence/fictional-v1.json` followed by `data/evidence/fictional-development-v2.json`. Together they contain five KB articles and 20 historical records, with four historical records per category. The 15 additions cover recurring and paraphrased reports, identical codes with distinct causes, and ambiguous reports. The unknown-tool record with RQ-602 has no verified resolution. Historical resolutions remain staff-only and cannot establish that a new report has the same cause.
+
+The local tokenizer counts word runs and punctuation. KB chunking targets 450 local tokens, allows up to 800 in a single intact paragraph, and repeats the preceding paragraph only if it fits within the target and is at most 50 tokens. Split oversized paragraphs during editorial review. Existing imported versions keep their stored chunk IDs and contents. Publish a new document version when an existing article requires rechunking. The local counts approximate model tokens.

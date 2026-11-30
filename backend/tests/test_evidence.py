@@ -89,3 +89,33 @@ def test_evidence_eligibility_and_versioned_embeddings(store):
             assert search(connection, staff, "WS-228", mode="lexical") == []
     finally:
         engine.dispose()
+
+def test_development_corpus_and_chunk_boundaries():
+    from collections import Counter
+    from pathlib import Path
+
+    import pytest
+    from pydantic import TypeAdapter
+
+    from app.evidence_ingest import chunk_token_count, document_chunks, section_chunks
+
+    corpus = Path(__file__).resolve().parents[2] / "data" / "evidence"
+    adapter = TypeAdapter(list[EvidenceDocument])
+    baseline = adapter.validate_json((corpus / "fictional-v1.json").read_bytes())
+    expansion = adapter.validate_json((corpus / "fictional-development-v2.json").read_bytes())
+    documents = baseline + expansion
+    assert len({(doc.source_id, doc.version) for doc in documents}) == len(documents)
+    assert sorted(Counter(doc.category for doc in documents if doc.kind == "historical").values()) == [4] * 5
+    for document in documents:
+        chunks = list(document_chunks(document))
+        if document.kind == "historical":
+            assert chunks == [("case", document.title, document.problem, document.outcome.model_dump())]
+        else:
+            assert all(chunk_token_count(body) <= 800 for _, _, body, _ in chunks)
+
+    first = " ".join(["first"] * 440)
+    bridge = "Applicability check."
+    last = " ".join(["last"] * 35)
+    assert list(section_chunks([first, bridge, last])) == [first + "\n\n" + bridge, bridge + "\n\n" + last]
+    with pytest.raises(ValueError, match="procedure boundary"):
+        list(section_chunks(["filler " * 801]))

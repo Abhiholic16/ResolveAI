@@ -24,6 +24,7 @@ class EvidenceScope:
     organization_id: UUID
     user_id: UUID
     audience: Audience
+    queue_id: UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -46,6 +47,7 @@ ELIGIBLE = """
       AND d.current AND d.revoked_at IS NULL
       AND ((:audience = 'employee' AND u.role = 'employee' AND d.policy = 'self_help')
         OR (:audience = 'staff' AND u.role = 'engineer' AND d.policy = 'staff_reference'
+            AND (CAST(:queue_id AS uuid) IS NULL OR d.queue_id = :queue_id)
             AND EXISTS (
                 SELECT 1 FROM grants g
                 WHERE g.organization_id = d.organization_id AND g.user_id = u.id

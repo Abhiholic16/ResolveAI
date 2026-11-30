@@ -42,11 +42,11 @@ jobs:
           docker compose up --build -d --wait --wait-timeout 120
       - name: Test authentication against PostgreSQL
         run: |
-          docker compose run --pull never --rm --no-deps -T --user root -e RUN_POSTGRES_AUTH_TESTS=1 -v "${{ github.workspace }}/backend:/tests:ro" api sh -c "pip -q install -r /tests/requirements-test.txt && cd /tests && python -m pytest -p no:cacheprovider"
+          docker compose run --pull never --rm --no-deps -T --user root -e RUN_POSTGRES_AUTH_TESTS=1 -v "${{ github.workspace }}/backend:/tests:ro" -v "${{ github.workspace }}/data:/data:ro" api sh -c "pip -q install -r /tests/requirements-test.txt && cd /tests && python -m pytest -p no:cacheprovider"
       - name: Verify migrations and same-origin routes
         run: |
           docker compose run --rm --no-deps migrate
-          docker compose exec -T db psql -U resolveai -d resolveai -X -v ON_ERROR_STOP=1 -Atc "SELECT version_num FROM alembic_version" | grep -Fx 0006_human_waits
+          docker compose exec -T db psql -U resolveai -d resolveai -X -v ON_ERROR_STOP=1 -Atc "SELECT version_num FROM alembic_version" | grep -Fx 0007_evidence
           docker compose exec -T db psql -U resolveai -d resolveai -X -v ON_ERROR_STOP=1 -Atc "SELECT '[1,2,3]'::vector <-> '[1,2,3]'::vector" | grep -Fx 0
           curl -fsS http://127.0.0.1:8080/api/v1/health | grep -Fx '{"status":"ok"}'
           curl -fsS http://127.0.0.1:8080/api/v1/ready | grep -Fx '{"status":"ready"}'

@@ -170,3 +170,5 @@ docker compose -p resolveai-phase3-check run --rm --no-deps -v "$((Get-Location)
 ```
 
 For opt-in live verification, use a disposable backend container with the ignored local environment file passed via `--env-file`. Run `python -m app.evidence_ingest --organization resolveai-demo --backfill 50` on the isolated network with `POSTGRES_HOST=db`. Run the two live provider tests with `RESOLVEAI_GEMINI_SMOKE=1`. See the [checkpoint report](docs/EVALUATION.md#phase-3-evidence-storage-and-search-checkpoint) for observations and remaining gates.
+
+For the expanded development set, repeat the import command with `--import-file /data/evidence/fictional-development-v2.json` using the same evidence-directory mount. Then backfill the missing vectors in the isolated database. Both import and backfill can be replayed. See the [corpus inventory](docs/DATASETS.md#phase-3-development-corpus-expansion) for composition and chunking.

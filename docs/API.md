@@ -90,3 +90,7 @@ Workspace projections are available at `GET /api/v1/workspace/queues`, `GET /api
 ## Phase 2.4 ticket implementation
 
 The intake, scoped list and detail, ordinary message, assign, triage override and manual transition routes are active. Ticket details include role-specific allowed actions. The employee projection includes reported impact and the public outcome. Verified triage and routing fields are staff-only. Triage requires a claimed queue and validates the submitted effective priority against the v1.3 matrix. Manual transitions cover Submitted and In Progress cancellation, In Progress resolution, Resolved closure and Resolved or Closed reopen. Wait-linked messages and proposal or tool actions require their later foundation slices.
+
+## Phase 3 direct citation access
+
+`GET /api/v1/tickets/{id}/evidence/{source_id}/{version}/{chunk_id}` reads a current exact evidence chunk. The employee needs ownership of the ticket and employee-visible evidence. An engineer needs access to the ticket's claimed queue and a staff reference published to that same queue. An inaccessible ticket, mismatched citation, superseded version or revoked source returns 404. An unauthenticated request returns 401. Responses use `Cache-Control: no-store`. The endpoint returns the chunk ID, source ID, version, section ID, title, body, policy, kind, category and audience-eligible payload.

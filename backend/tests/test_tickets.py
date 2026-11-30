@@ -222,3 +222,54 @@ def test_cross_tenant_session_cannot_read_or_write_ticket(client):
                 "reason": "Cross-tenant command"}, auth).status_code == 404
     with http.app.state.engine.connect() as db:
         assert db.scalar(text("SELECT status FROM tickets WHERE id = :id"), {"id": identifier}) == "submitted"
+
+def test_direct_evidence_rechecks_ticket_audience_and_version(client):
+    from app.evidence_ingest import EvidenceDocument, ingest
+    from app.seed_demo import SLUG
+
+    http, password = client
+    employee = login(http, "employee", password)
+    path = "/" + create(http, employee).json()["id"]
+    common = {
+        "version": 1, "category": "identity_access", "kind": "kb",
+        "provenance": "reviewed-fictional",
+        "sections": [{"id": "scope", "heading": "Scope", "paragraphs": ["Fictional scope check."]}],
+    }
+    documents = [
+        EvidenceDocument.model_validate(common | {
+            "source_id": "direct-public", "title": "Employee guide", "policy": "self_help",
+        }),
+        EvidenceDocument.model_validate(common | {
+            "source_id": "direct-staff", "title": "Restricted guide",
+            "policy": "staff_reference", "queue": "identity",
+        }),
+    ]
+    with http.app.state.engine.begin() as db:
+        assert ingest(db, SLUG, documents) == 2
+        chunks = dict(db.execute(text("""
+            SELECT source_id, id FROM evidence_chunks WHERE source_id IN ('direct-public', 'direct-staff')
+        """)).all())
+    public = TICKETS + path + f"/evidence/direct-public/1/{chunks['direct-public']}"
+    staff = TICKETS + path + f"/evidence/direct-staff/1/{chunks['direct-staff']}"
+    assert http.get(public).json()["body"] == "Fictional scope check."
+    assert http.get(public.replace("/1/", "/2/")).status_code == 404
+    assert http.get(staff).status_code == 404
+
+    engineer = login(http, "engineer", password)
+    assert http.get(staff).status_code == 404
+    for version, queue in enumerate(("Manual Triage", "Identity"), 1):
+        assigned = post(http, path + "/assign", {
+            "queue_id": str(fixture_id(queue)), "expected_version": version, "reason": "Scope regression",
+        }, engineer)
+        assert assigned.status_code == 200, assigned.text
+        assert http.get(staff).status_code == (404 if version == 1 else 200)
+    with http.app.state.engine.begin() as db:
+        db.execute(text("UPDATE evidence_documents SET revoked_at=now() WHERE source_id='direct-staff'"))
+    assert http.get(staff).status_code == 404
+
+    login(http, "approver", password)
+    assert http.get(public).status_code == 404
+    login(http, "employee", password)
+    with http.app.state.engine.begin() as db:
+        assert ingest(db, SLUG, [documents[0].model_copy(update={"version": 2})]) == 1
+    assert http.get(public).status_code == 404

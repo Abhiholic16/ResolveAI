@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, StringConstraints
 from sqlalchemy import Connection, func, insert, text, update as sql_update
 
 from app.auth import read_session
+from app.evidence import Citation, EvidenceScope, read_citation
 from app.human_waits import QUESTION, lookup, settle
 from app.session_api import AuthError, request_token
 from app.ticket_models import AuditEvent, DomainEvent, Job, Ticket, TicketMessage
@@ -312,6 +313,23 @@ def list_tickets(request: Request, filters: Annotated[TicketFilters, Query()]):
 def detail(id: UUID, request: Request):
     with authorized(request) as (db, principal):
         return project(db, ticket(db, principal, id), principal)
+
+
+@router.get("/{id}/evidence/{source_id}/{version}/{chunk_id}")
+def direct_evidence(id: UUID, source_id: str, version: int, chunk_id: UUID, request: Request):
+    with authorized(request) as (db, principal):
+        row = ticket(db, principal, id)
+        actor = principal.actor
+        if actor.role == "engineer" and row["queue_id"] is None:
+            missing()
+        audience = "employee" if actor.role == "employee" else "staff"
+        citation = Citation(source_id, version, chunk_id)
+        evidence = read_citation(
+            db, EvidenceScope(actor.organization_id, actor.id, audience, row["queue_id"]), citation,
+        )
+        if evidence is None:
+            missing()
+        return dict(evidence)
 
 
 @router.get("/{id}/runs/{run_id}")

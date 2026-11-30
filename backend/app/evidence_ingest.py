@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 from time import monotonic
 from typing import Annotated, Literal
@@ -83,20 +84,36 @@ def digest(value) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
+CHUNK_TOKEN_PATTERN = re.compile(r"[\w]+|[^\w\s]")
+CHUNK_TARGET_TOKENS = 450
+CHUNK_MAX_TOKENS = 800
+CHUNK_OVERLAP_TOKENS = 50
+
+
+def chunk_token_count(value: str) -> int:
+    """Count words and punctuation with a deterministic local tokenizer."""
+    return len(CHUNK_TOKEN_PATTERN.findall(value))
+
+
 def section_chunks(paragraphs: list[str]):
-    # UTF-8 byte length is a conservative fallback when the model's tokenizer is offline.
-    # Keep individual procedures intact and reject overlong paragraphs for editorial splitting.
     pending: list[str] = []
+    pending_tokens = 0
     for paragraph in paragraphs:
-        if len(paragraph.encode()) > 800:
+        tokens = chunk_token_count(paragraph)
+        if tokens > CHUNK_MAX_TOKENS:
             raise ValueError("split overlong KB paragraphs at a procedure boundary")
-        if pending and len("\n\n".join([*pending, paragraph]).encode()) > 500:
+        if pending and pending_tokens + tokens > CHUNK_TARGET_TOKENS:
             yield "\n\n".join(pending)
             overlap = pending[-1]
-            pending = [overlap] if (
-                len(overlap.encode()) <= 50 and len((overlap + "\n\n" + paragraph).encode()) <= 800
-            ) else []
+            overlap_tokens = chunk_token_count(overlap)
+            if overlap_tokens <= CHUNK_OVERLAP_TOKENS and overlap_tokens + tokens <= CHUNK_TARGET_TOKENS:
+                pending = [overlap]
+                pending_tokens = overlap_tokens
+            else:
+                pending = []
+                pending_tokens = 0
         pending.append(paragraph)
+        pending_tokens += tokens
     if pending:
         yield "\n\n".join(pending)
 

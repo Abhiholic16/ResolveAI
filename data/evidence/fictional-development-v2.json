@@ -1,0 +1,242 @@
+[
+  {
+    "source_id": "linden-vpn-guest-recurrence",
+    "version": 1,
+    "title": "Linden VPN LV-104 — guest recurrence",
+    "category": "connectivity",
+    "kind": "historical",
+    "policy": "staff_reference",
+    "provenance": "reviewed-fictional",
+    "queue": "manual-triage",
+    "problem": "After moving to the training hotel network, Linden VPN stalls before authentication with LV-104. The browser shows a network welcome page.",
+    "outcome": {
+      "root_cause": "The guest network had not authorized this browser session.",
+      "resolution": "Completed the guest network sign-in.",
+      "observed_outcome": "The client reached its sign-in screen."
+    }
+  },
+  {
+    "source_id": "linden-vpn-secure-network",
+    "version": 1,
+    "title": "Linden VPN LV-104 — secure network",
+    "category": "connectivity",
+    "kind": "historical",
+    "policy": "staff_reference",
+    "provenance": "reviewed-fictional",
+    "queue": "manual-triage",
+    "problem": "Linden VPN returns LV-104 before sign-in on the managed office network. Ordinary websites work and there is no welcome page.",
+    "outcome": {
+      "root_cause": "The training gateway endpoint was removed during a planned cutover.",
+      "resolution": "Connectivity restored the fictional gateway route.",
+      "observed_outcome": "A supervised retry reached the sign-in screen."
+    }
+  },
+  {
+    "source_id": "linden-vpn-ambiguous",
+    "version": 1,
+    "title": "Linden VPN LV-104 — ambiguous",
+    "category": "connectivity",
+    "kind": "historical",
+    "policy": "staff_reference",
+    "provenance": "reviewed-fictional",
+    "queue": "manual-triage",
+    "problem": "The connection icon spins when I start work. It may be Linden VPN, but there is no visible app title or error.",
+    "outcome": {
+      "root_cause": "The training workstation was disconnected from wireless.",
+      "resolution": "Support identified the affected connection and rejoined the approved training network.",
+      "observed_outcome": "The workstation regained ordinary connectivity."
+    }
+  },
+  {
+    "source_id": "willow-sign-in-prompt-recurrence",
+    "version": 1,
+    "title": "Willow Sign-In WS-228 — prompt recurrence",
+    "category": "identity_access",
+    "kind": "historical",
+    "policy": "staff_reference",
+    "provenance": "reviewed-fictional",
+    "queue": "identity",
+    "problem": "I left the Willow Sign-In approval on screen while away. When I returned it showed WS-228 and the request timer had ended.",
+    "outcome": {
+      "root_cause": "The sign-in challenge expired.",
+      "resolution": "Started a new request from the original sign-in page.",
+      "observed_outcome": "The new prompt led to the workspace."
+    }
+  },
+  {
+    "source_id": "willow-sign-in-clock-skew",
+    "version": 1,
+    "title": "Willow Sign-In WS-228 — clock skew",
+    "category": "identity_access",
+    "kind": "historical",
+    "policy": "staff_reference",
+    "provenance": "reviewed-fictional",
+    "queue": "identity",
+    "problem": "Willow Sign-In immediately shows WS-228 on each fresh request. The prompt has not been left to expire.",
+    "outcome": {
+      "root_cause": "The training device clock was out of sync.",
+      "resolution": "Support corrected clock synchronization through the managed device workflow.",
+      "observed_outcome": "A fresh prompt completed."
+    }
+  },
+  {
+    "source_id": "willow-sign-in-ambiguous",
+    "version": 1,
+    "title": "Willow Sign-In WS-228 — ambiguous",
+    "category": "identity_access",
+    "kind": "historical",
+    "policy": "staff_reference",
+    "provenance": "reviewed-fictional",
+    "queue": "identity",
+    "problem": "A sign-in window keeps disappearing. I do not know whether this is Willow Sign-In or an application prompt.",
+    "outcome": {
+      "root_cause": "The training app was opening an obsolete embedded sign-in panel.",
+      "resolution": "Support identified the application and routed it to its owner.",
+      "observed_outcome": "The owner reproduced the disappearing panel."
+    }
+  },
+  {
+    "source_id": "juniper-mail-offline-recurrence",
+    "version": 1,
+    "title": "Juniper Mail JM-312 — offline recurrence",
+    "category": "email_collaboration",
+    "kind": "historical",
+    "policy": "staff_reference",
+    "provenance": "reviewed-fictional",
+    "queue": "manual-triage",
+    "problem": "Juniper Mail on my desktop shows JM-312. Nothing new reaches the inbox and Work Offline is displayed.",
+    "outcome": {
+      "root_cause": "The desktop client remained offline after a training exercise.",
+      "resolution": "Turned off Work Offline.",
+      "observed_outcome": "Queued inbox messages appeared."
+    }
+  },
+  {
+    "source_id": "juniper-mail-mail-routing",
+    "version": 1,
+    "title": "Juniper Mail JM-312 — mail routing",
+    "category": "email_collaboration",
+    "kind": "historical",
+    "policy": "staff_reference",
+    "provenance": "reviewed-fictional",
+    "queue": "manual-triage",
+    "problem": "The desktop Juniper Mail inbox is stale and shows JM-312. Work Offline is off, and the web inbox is stale too.",
+    "outcome": {
+      "root_cause": "A fictional mail-routing queue was delayed.",
+      "resolution": "The service owner cleared the training routing delay.",
+      "observed_outcome": "Both views showed the delayed messages."
+    }
+  },
+  {
+    "source_id": "juniper-mail-ambiguous",
+    "version": 1,
+    "title": "Juniper Mail JM-312 — ambiguous",
+    "category": "email_collaboration",
+    "kind": "historical",
+    "policy": "staff_reference",
+    "provenance": "reviewed-fictional",
+    "queue": "manual-triage",
+    "problem": "Nobody replied this morning. I cannot tell whether the desktop mailbox is stale or nobody sent new mail.",
+    "outcome": {
+      "root_cause": "The training inbox was filtered to an empty conversation view.",
+      "resolution": "Support checked delivery in an unfiltered view.",
+      "observed_outcome": "The reporter could see previously hidden messages."
+    }
+  },
+  {
+    "source_id": "cedar-sketch-preview-recurrence",
+    "version": 1,
+    "title": "Cedar Sketch CS-417 — preview recurrence",
+    "category": "software_apps",
+    "kind": "historical",
+    "policy": "staff_reference",
+    "provenance": "reviewed-fictional",
+    "queue": "manual-triage",
+    "problem": "Cedar Sketch gives CS-417 when I open a read-only preview export. I need an editable copy and project policy allows it.",
+    "outcome": {
+      "root_cause": "The export was published as a preview.",
+      "resolution": "Saved an allowed working copy in the editor.",
+      "observed_outcome": "The copy was editable and the preview was unchanged."
+    }
+  },
+  {
+    "source_id": "cedar-sketch-shared-lock",
+    "version": 1,
+    "title": "Cedar Sketch CS-417 — shared lock",
+    "category": "software_apps",
+    "kind": "historical",
+    "policy": "staff_reference",
+    "provenance": "reviewed-fictional",
+    "queue": "manual-triage",
+    "problem": "Cedar Sketch shows CS-417 on a live shared project. It was not exported as a preview and Save a Copy is unavailable.",
+    "outcome": {
+      "root_cause": "A training collaboration edit lock was still held.",
+      "resolution": "The project owner released the session through the supported workflow.",
+      "observed_outcome": "Editing resumed in the original shared project."
+    }
+  },
+  {
+    "source_id": "cedar-sketch-ambiguous",
+    "version": 1,
+    "title": "Cedar Sketch CS-417 — ambiguous",
+    "category": "software_apps",
+    "kind": "historical",
+    "policy": "staff_reference",
+    "provenance": "reviewed-fictional",
+    "queue": "manual-triage",
+    "problem": "It will not save my changes. I am unsure which editor I opened, or whether the file is read-only.",
+    "outcome": {
+      "root_cause": "The reporter was using an embedded file viewer.",
+      "resolution": "Support identified the application and verified the working file with the reporter.",
+      "observed_outcome": "The reporter could distinguish the viewed file from the editable project."
+    }
+  },
+  {
+    "source_id": "alder-workspace-panel-recurrence",
+    "version": 1,
+    "title": "Alder Workspace AW-991 — panel recurrence",
+    "category": "unknown",
+    "kind": "historical",
+    "policy": "staff_reference",
+    "provenance": "reviewed-fictional",
+    "queue": "manual-triage",
+    "problem": "Inside Alder Workspace an untitled tool panel returns AW-991 when I open it. The outer workspace still responds.",
+    "outcome": {
+      "root_cause": "An embedded training panel was missing its heading.",
+      "resolution": "Support identified the panel from its location and asked its owner to investigate.",
+      "observed_outcome": "The owner reproduced the error with a named component."
+    }
+  },
+  {
+    "source_id": "alder-workspace-different-panel",
+    "version": 1,
+    "title": "Alder Workspace AW-991 — different panel",
+    "category": "unknown",
+    "kind": "historical",
+    "policy": "staff_reference",
+    "provenance": "reviewed-fictional",
+    "queue": "manual-triage",
+    "problem": "Alder Workspace shows AW-991 after exporting from an unnamed panel. Several panels still open normally.",
+    "outcome": {
+      "root_cause": "An unrelated fixture exporter rejected the training file format.",
+      "resolution": "The owner reproduced the export and documented the supported format.",
+      "observed_outcome": "A supported training export completed."
+    }
+  },
+  {
+    "source_id": "alder-workspace-unknown-app",
+    "version": 1,
+    "title": "Alder Workspace AW-991 — unknown app",
+    "category": "unknown",
+    "kind": "historical",
+    "policy": "staff_reference",
+    "provenance": "reviewed-fictional",
+    "queue": "manual-triage",
+    "problem": "The unfamiliar tool says RQ-602 when I try to save. Neither its name nor its owner is visible.",
+    "outcome": {
+      "root_cause": "The service desk could not establish a cause or identify an owner.",
+      "resolution": "Kept the case in Manual Triage and recorded the observed error.",
+      "observed_outcome": "No resolution was verified."
+    }
+  }
+]

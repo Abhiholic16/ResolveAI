@@ -9,3 +9,9 @@ Compare the body and payload of one historical row. Only the problem and title e
 The [evidence regression](../backend/tests/test_evidence.py) runs on real PostgreSQL when `RUN_POSTGRES_AUTH_TESTS=1`. It checks a forged citation version, changes the current version, revokes the document and removes the staff grant. Watch the same citation ID disappear from the projection. A vector can still exist in storage after authorization changes, so the ranking query must join back to live eligibility.
 
 The [Gemini adapter](../backend/app/ai_provider.py) separates the two model IDs and bounds each attempt. Reproduce the opt-in smoke using the [evaluation commands](EVALUATION.md#phase-31-provider-checkpoint). Compare the adapter's timing and token fields with the database search timing. Each measures a different part of the path.
+
+## Phase 3 direct citation and corpus checkpoint
+
+An exact citation is the combination of source ID, version and chunk UUID. A UUID alone cannot resolve a citation. Loading a citation through a ticket also checks the actor, the current ticket scope, and the evidence policy in the same database snapshot. Keeping a vector for a retired version is compatible with immediate revocation at read time.
+
+The corpus tests exercise local token counts with long paragraphs. Historical cases bypass KB chunking. That preserves the rank and payload of a historical case as one unit when a symptom recurs with a different cause.
