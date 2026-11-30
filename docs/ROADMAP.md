@@ -94,3 +94,8 @@ The additive evidence migration, synthetic import, embedding backfill, and retri
 ## Phase 3 investigation preview checkpoint
 
 The opt-in durable investigation now connects the provider, retrieval, clarification, cited self-help, explicit confirmation and engineer handoff. See the [verification record](EVALUATION.md#phase-3-investigation-verification) for the verified paths and remaining release work. The original deployment stays outside this preview.
+
+
+## Phase 3 investigation and handoff candidate
+
+The candidate extends FR-04, FR-07, FR-08 and FR-12 with bounded paraphrases, a scoped engineer continuation and a richer handoff. It exercises parts of AC-02, AC-05, AC-06 and AC-07 in isolated PostgreSQL and Edge. Approved knowledge versions now own the provider input vocabulary and action eligibility. The EVAL-120 review draft is outside development data and awaits independent adjudication and completed fixture setup. The release remains gated on the frozen evaluation, acceptance thresholds and remaining safety verification. Phase 4 simulator work is deferred.

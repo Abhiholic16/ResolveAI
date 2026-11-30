@@ -63,4 +63,10 @@ Resume from PostgreSQL domain state and the committed-step ledger. Recover the g
 
 ## Phase 3 investigation preview
 
-New tickets may opt into the Phase 3 graph version. Individual reports outside the reviewed set get one clarification wait. Broad or team claims with unverified facts go to urgent Manual Triage. A current reviewed procedure can proceed to confirmation. An explicit positive reply and current citation can resolve the ticket. Missing evidence, interruption with no committed provider result, model abstention, timeout and negative confirmation go to human review. Simulated diagnostics and governed unlock stay in Phase 4.
+New tickets may opt into the Phase 3 graph version. Individual reports with missing applicability facts can open one clarification wait. The employee view chooses a question from the missing fact type when one approval is relevant. Broad or team claims with unverified facts go to urgent Manual Triage. A current reviewed procedure can proceed to confirmation. An explicit positive reply and current citation can resolve the ticket. Missing evidence, interruption with no committed provider result, model abstention, timeout and negative confirmation go to human review. Simulated diagnostics and governed unlock stay in Phase 4.
+
+## Phase 3 clarification continuation
+
+A Phase 3 individual ticket with unverifiable applicability is routed for Manual Triage and opens its one clarification wait. The requester can answer publicly. A current queue engineer can submit an internal suggestion using the same wait ID. The suggestion must identify a supported fictional case and preserve the reported error codes. Both actors contend for one response and one continuation. The worker rechecks the engineer's queue access before consuming the suggestion. The same run retains its existing retry, active time and decision budgets.
+
+Approved self-help opens the separate confirmation wait. A negative reply or timeout transfers responsibility to the scoped support queue. Only a successful confirmation with a current eligible citation can resolve the Phase 3 ticket.

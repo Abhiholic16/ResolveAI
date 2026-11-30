@@ -100,3 +100,10 @@ The intake, scoped list and detail, ordinary message, assign, triage override an
 A Phase 3 ticket detail includes `has_investigation: true`. `GET /api/v1/tickets/{id}/investigation` returns the current-generation projection under the existing ticket access rules. Employees see workflow status and, where still eligible, one current cited procedure. Engineers see the handoff reason, operation counts and current historical matches from their ticket queue. Those matches are potential analogues and their observed outcomes belong to the historical cases. The projections are audience-specific and carry the API's no-store policy.
 
 A confirmation is an employee public message with the specific confirmation `wait_id` and an explicit boolean `confirmed`. A clarification message carries the clarification `wait_id` without `confirmed`. Ordinary messages omit both. The matching wait and the existing idempotency rules govern whether a message advances the graph. A negative, late or unsupported confirmation cannot produce an automatic resolution.
+
+
+## Phase 3 engineer suggestions and investigation handoff
+
+The engineer ticket detail can return `engineer_suggestion_wait` with the ID and deadline of an open Phase 3 clarification. A scoped engineer posts to `/api/v1/tickets/{id}/messages` with the wait ID, an internal audience and verified service, error and applicability facts in the body. The request requires the same CSRF and idempotency protections as a ticket message. Unsupported suggestions are rejected. A distinct request after the wait has settled returns 409. Replaying an accepted request returns its receipt. An internal suggestion and employee clarification contend for the same wait.
+
+The investigation endpoint returns the staff handoff with current citations, observed wait results and an uncalibrated confidence estimate when available. Historical matches are prospective context. Employees receive the public investigation state and currently eligible self-help. A scoped engineer can read a public citation by exact ID when it belongs to the current ticket's investigation and remains available to its requester.

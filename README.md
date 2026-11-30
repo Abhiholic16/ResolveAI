@@ -166,21 +166,23 @@ The isolated retrieval slice stores reviewed fictional KB articles and staff-onl
 docker compose -p resolveai-phase3-check up -d --wait db
 docker compose -p resolveai-phase3-check run --rm --no-deps migrate
 docker compose -p resolveai-phase3-check run --rm --no-deps -e DEMO_SEED_PASSWORD=isolated-fixture-only migrate python -m app.seed_demo
-docker compose -p resolveai-phase3-check run --rm --no-deps -v "$((Get-Location).Path)/data:/data:ro" migrate python -m app.evidence_ingest --organization resolveai-demo --import-file /data/evidence/fictional-v1.json
+docker compose -p resolveai-phase3-check run --rm --no-deps -v "$((Get-Location).Path)/data:/data:ro" migrate python -m app.evidence_ingest --organization resolveai-demo --import-file /data/evidence/fictional-approved-v2.json
 ```
 
 For opt-in live verification, use a disposable backend container with the ignored local environment file passed via `--env-file`. Run `python -m app.evidence_ingest --organization resolveai-demo --backfill 50` on the isolated network with `POSTGRES_HOST=db`. Run the two live provider tests with `RESOLVEAI_GEMINI_SMOKE=1`. See the [checkpoint report](docs/EVALUATION.md#phase-3-evidence-storage-and-search-checkpoint) for observations and remaining gates.
 
 For the expanded development set, repeat the import command with `--import-file /data/evidence/fictional-development-v2.json` using the same evidence-directory mount. Then backfill the missing vectors in the isolated database. Both import and backfill can be replayed. See the [corpus inventory](docs/DATASETS.md#phase-3-development-corpus-expansion) for composition and chunking.
 
-## Phase 3 investigation preview
+## Phase 3 investigation candidate
 
-Set `PHASE3_INVESTIGATION_ENABLED=true` on an isolated Compose stack to select the new graph for newly submitted tickets. Leave the setting unset for the Phase 2 flow. Rebuild the API and worker, migrate to `0008_investigation`, seed the synthetic demo organization, import both development evidence files, and backfill their embeddings. The worker reads `GEMINI_API_KEY` from the ignored Compose environment. The API and frontend do not receive that key from Compose.
+Set `PHASE3_INVESTIGATION_ENABLED=true` on an isolated Compose stack to select the new graph for newly submitted tickets. Leave the setting unset for the Phase 2 flow. Rebuild the API and worker, migrate to `0009_investigation_handoff`, seed the synthetic demo organization, import both development evidence files, and backfill their embeddings. The worker reads `GEMINI_API_KEY` from the ignored Compose environment. The API and frontend do not receive that key from Compose.
 
 For a guided demo, submit an individual-impact report with this exact reviewed description.
 
 > The Linden VPN app reports LV-104 before the sign-in screen on a new network.
 
-The worker can suggest the cited guide if the current procedure and model decision agree. The employee can then confirm success or continue with Support. An unfamiliar individual report receives one clarification round. A broad or team report with unverified impact reaches Manual Triage for urgent review.
+The worker can suggest the cited guide if the current procedure and model decision agree. The employee can then confirm success or continue with Support. The four reviewed procedures also accept bounded paraphrases that preserve their applicability facts. An unfamiliar individual report receives one clarification round. A scoped engineer can submit a verified internal suggestion during that same wait. A supported suggestion continues the run and still requires an employee-confirmed outcome. A broad or team report with unverified impact reaches Manual Triage for urgent review.
 
 Run the opt-in browser check against a fresh synthetic stack with `DEMO_PHASE3_BROWSER=true`, `DEMO_BASE_URL`, and the seed password set in the test process. From the repository root use `npm --prefix frontend exec -- playwright test --config frontend/playwright.config.ts investigation.spec.ts`.
+
+The [Phase 3 verification record](docs/EVALUATION.md#phase-3-investigation-and-handoff-candidate) distinguishes live verification, deterministic regression cases and gates that remain open.

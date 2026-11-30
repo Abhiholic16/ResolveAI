@@ -57,4 +57,8 @@ Recheck eligibility at retrieval, before generation and publication, and on ever
 
 ## Phase 3 investigation boundary
 
-The worker compares the report to reviewed fictional values before making provider requests. It reads the public procedure through the requester's live employee scope and verifies the reviewed procedure content before generation. Retrieved prose is data. The model's rationale and missing-fact text are never used as guidance. Worker publication and confirmation serialize with document policy updates under the organization lock and revalidate the exact cited dependency. Every artifact and citation read checks current scope independently. The original contract for separate engineer evidence continues to apply.
+The worker evaluates reported facts locally before making provider requests. It sends only reviewed public terms and a currently authorized employee procedure. Free-form employee reports and internal engineer suggestions remain in PostgreSQL. Retrieved prose is data. The model's rationale and missing-fact text are never used as guidance. Worker publication and confirmation serialize with document policy updates under the organization lock and revalidate the exact cited dependency. Every artifact and citation read checks current scope independently. The original contract for separate engineer evidence continues to apply.
+
+## Phase 3 engineer suggestion controls
+
+A suggestion uses the scoped ticket write path with CSRF, idempotency, current queue membership and a matching clarification wait. The worker rechecks the suggestion author's active role and queue grant when reserving the continuation. Only the canonical reviewed fictional input can reach Gemini. Internal notes and raw model rationale stay out of employee responses. The staff investigation view rereads current citations and restricts historical matches to the engineer's current ticket queue.

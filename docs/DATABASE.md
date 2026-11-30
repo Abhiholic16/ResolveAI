@@ -76,3 +76,7 @@ The synchronous LangGraph saver uses the worker store's database connection and 
 ## Phase 3 investigation persistence
 
 Migration `0008_investigation` extends the committed step outcomes and the fenced checkpoint watermark, adds confirmation to the durable wait table, and makes the single-live-wait constraint explicit. An investigation row reserves outbound work and records its typed outcome and exact cited dependency. The existing ledger and counter updates commit with that outcome. The migration leaves the legacy graph version and existing ticket data readable. Reverting the schema requires a backup taken before the migration.
+
+## Phase 3 investigation handoff migration
+
+Revision 0009_investigation_handoff preserves prior investigation attempts and messages. It adds an optional model confidence estimate with a database range check and an engineer suggestion marker on ticket messages. A marked suggestion must be internal and must advance a wait. Advanced messages require a wait ID, and the existing unique index retains one advancing message per wait. The wait outcome, continuation job and advancing message commit together.
