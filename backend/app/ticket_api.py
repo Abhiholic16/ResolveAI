@@ -15,7 +15,8 @@ from app.evidence import Citation, EvidenceScope, read_citation, search
 from app.human_waits import CONFIRMATION_QUESTION, INVESTIGATION_QUESTION, QUESTION, lookup, settle
 from app.session_api import AuthError, request_token
 from app.ticket_models import AuditEvent, DomainEvent, Job, Ticket, TicketMessage
-from app.worker_investigation import attempt_for, read_guidance
+from app.applicability import clarification_question
+from app.worker_investigation import attempt_for, read_guidance, requester_scope
 
 router = APIRouter(prefix="/api/v1/tickets", tags=["Tickets"])
 operations = APIRouter(prefix="/api/v1/operations", tags=["Operations"])
@@ -198,10 +199,17 @@ def project(db, row, principal):
             if wait["kind"] == "confirmation":
                 question = CONFIRMATION_QUESTION
             elif wait["graph_version"] == "phase3-v1":
-                question = INVESTIGATION_QUESTION
+                question = clarification_question(db, requester_scope(row), row["description"], INVESTIGATION_QUESTION)
             result["active_wait"] = {key: wait[key] for key in ("id", "deadline", "kind")} | {"question": question}
     if principal.actor.role == "engineer":
         result.update({key: row[key] for key in STAFF})
+        wait = execute(db, """
+            SELECT w.id, w.deadline FROM human_waits w JOIN workflow_runs r ON r.id = w.run_id
+            WHERE w.ticket_id = :ticket AND w.generation = :generation AND w.outcome IS NULL
+                AND w.kind = 'clarification' AND r.graph_version = 'phase3-v1'
+                AND w.deadline > clock_timestamp()
+        """, ticket=row["id"], generation=row["generation"]).mappings().one_or_none()
+        result["engineer_suggestion_wait"] = dict(wait) if wait and row["queue_id"] is not None else None
     return result
 
 
@@ -361,9 +369,59 @@ def investigation_detail(id: UUID, request: Request):
                        if item.kind == "historical"]
         return {
             "state": run["state"], "reason": run["terminal_reason"],
+            "handoff": investigation_handoff(db, row, run) if run["state"] == "escalated" else None,
             "decision_calls": run["decision_calls"], "diagnostic_reads": run["diagnostic_reads"],
             "matches": matches,
         }
+
+
+def investigation_handoff(db, row, run):
+    attempt = attempt_for(db, run["id"])
+    steps = execute(db, """
+        SELECT step_key, outcome FROM step_executions WHERE run_id = :run ORDER BY sequence
+    """, run=run["id"]).mappings().all()
+    waits = execute(db, """
+        SELECT kind, outcome, confirmed FROM human_waits WHERE run_id = :run ORDER BY deadline
+    """, run=run["id"]).mappings().all()
+    reason = run["terminal_reason"]
+    missing = ["Verified root cause", "Verified resolution"]
+    next_steps = ["Check the reported symptoms against current evidence and record the observed outcome."]
+    if reason == "impact_unverified":
+        missing.insert(0, "Verified impact and urgency")
+        next_steps.insert(0, "Confirm how many people are affected and whether they have a workaround.")
+    elif reason in ("report_unverified", "insufficient_evidence", "clarification_expired"):
+        missing.insert(0, "Affected service, exact error and the conditions that reproduce it")
+        next_steps.insert(0, "Confirm the service and reproduction conditions with the requester.")
+    elif reason == "evidence_revoked":
+        next_steps.insert(0, "Find and validate a current procedure before advising the requester.")
+    elif reason in ("confirmation_not_received", "confirmation_negative"):
+        next_steps.insert(0, "Review the requester’s outcome and identify the first unsuccessful step.")
+    guidance = read_guidance(db, row, attempt)
+    citations = [] if guidance is None else [{
+        "source_id": guidance.source_id, "version": guidance.version, "chunk_id": guidance.id,
+        "title": guidance.title,
+    }]
+    return {
+        "overview": {key: row[key] for key in ("reference", "summary", "description", "reported_impact", "status")},
+        "confidence": {"estimate": attempt["confidence"] if attempt else None, "kind": "uncalibrated_estimate"},
+        "verified_citations": citations,
+        "actions": [dict(step) for step in steps],
+        "observed_results": [dict(wait) for wait in waits],
+        "rationale": {
+            "impact_unverified": "The reported scope may need urgent support and still requires impact verification.",
+            "report_unverified": "The report and clarification did not establish the applicability of a reviewed procedure.",
+            "evidence_missing": "The eligible search did not produce the required approved procedure.",
+            "evidence_revoked": "The cited procedure lost eligibility before the outcome could be verified.",
+            "model_abstained": "The structured decision did not support the approved procedure.",
+            "conflicting_evidence": "Multiple current approvals apply to the reported conditions.",
+            "governed_action": "The matching procedure requires staff authorization.",
+            "confirmation_negative": "The requester reported that the issue persisted after guidance.",
+            "confirmation_not_received": "The confirmation deadline passed without a verified outcome.",
+            "clarification_expired": "The clarification deadline passed without a matching reply or suggestion.",
+        }.get(reason, "Automated investigation ended without a currently verified resolution."),
+        "missing_information": missing,
+        "next_steps": next_steps,
+    }
 
 
 @router.get("/{id}/evidence/{source_id}/{version}/{chunk_id}")
@@ -378,6 +436,11 @@ def direct_evidence(id: UUID, source_id: str, version: int, chunk_id: UUID, requ
         evidence = read_citation(
             db, EvidenceScope(actor.organization_id, actor.id, audience, row["queue_id"]), citation,
         )
+        if evidence is None and actor.role == "engineer":
+            run = investigation_run(db, row)
+            current = read_guidance(db, row, attempt_for(db, run["id"])) if run else None
+            if current and (current.source_id, current.version, current.id) == (source_id, version, chunk_id):
+                evidence = current
         if evidence is None:
             missing()
         return dict(evidence)
@@ -447,11 +510,20 @@ def add_message(id: UUID, payload: Message, request: Request, key: Key):
         if principal.actor.role == "employee" and payload.audience != "public":
             forbidden()
         wait = None
+        staff_suggestion = False
         if payload.wait_id is not None:
-            if principal.actor.role != "employee":
-                missing()
             wait = lookup(db, id, payload.wait_id)
             if wait is None:
+                missing()
+            if principal.actor.role == "engineer":
+                run = investigation_run(db, row)
+                if (not run or run["id"] != wait["run_id"] or wait["kind"] != "clarification"
+                        or row["queue_id"] is None or not principal.allows("queue.read", row["queue_id"])):
+                    missing()
+                if payload.audience != "internal":
+                    forbidden()
+                staff_suggestion = True
+            elif principal.actor.role != "employee":
                 missing()
         if (payload.confirmed is not None) != (wait is not None and wait["kind"] == "confirmation"):
             fail(422, "invalid_confirmation", "Select whether the cited steps resolved the issue.")
@@ -460,17 +532,23 @@ def add_message(id: UUID, payload: Message, request: Request, key: Key):
         if previous:
             message_id = previous["resource_id"]
         else:
+            if staff_suggestion and (wait["outcome"] is not None or execute(
+                db, "SELECT clock_timestamp() >= :deadline", deadline=wait["deadline"],
+            ).scalar()):
+                conflict("This investigation is no longer waiting for a suggestion.")
             advanced = wait is not None and settle(
                 db, row, wait, actor=principal.actor.id, correlation=UUID(request.state.request_id),
                 confirmed=payload.confirmed,
             )
+            if staff_suggestion and not advanced:
+                conflict("This investigation is no longer waiting for a suggestion.")
             if wait is not None:
                 row = ticket(db, principal, id)
             message_id = uuid4()
             db.execute(insert(TicketMessage), dict(
                 id=message_id, organization_id=command["org"], ticket_id=id,
                 author_id=command["actor"], audience=payload.audience, body=payload.body,
-                wait_id=payload.wait_id, advanced_wait=advanced,
+                wait_id=payload.wait_id, advanced_wait=advanced, engineer_suggestion=staff_suggestion,
             ))
             # Internal notes do not change timestamps shown to employees.
             if payload.audience == "public":

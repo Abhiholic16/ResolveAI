@@ -1,0 +1,271 @@
+[
+  {
+    "category": "connectivity",
+    "provenance": "reviewed-fictional",
+    "source_id": "quartz-tunnel-guide",
+    "version": 1,
+    "title": "Quartz Tunnel QT-714",
+    "kind": "kb",
+    "policy": "self_help",
+    "sections": [
+      {
+        "id": "checks",
+        "heading": "Safe check",
+        "paragraphs": [
+          "Quartz Tunnel shows QT-714: connection pauses on airport hotspot.",
+          "Open the hotspot portal in your browser and check whether it displays a network acceptance screen."
+        ],
+        "applicability": {
+          "service": [
+            "Quartz Tunnel"
+          ],
+          "required": [
+            {
+              "kind": "error_code",
+              "alternatives": [
+                "QT-714"
+              ]
+            },
+            {
+              "kind": "symptom",
+              "alternatives": [
+                "connection pauses",
+                "connection stalls"
+              ]
+            },
+            {
+              "kind": "environment",
+              "alternatives": [
+                "airport hotspot",
+                "terminal wifi"
+              ]
+            }
+          ],
+          "excluded": [
+            "company ethernet"
+          ],
+          "authority": "service_owner",
+          "risk": "read_only",
+          "confirmation": "employee"
+        }
+      }
+    ]
+  },
+  {
+    "category": "connectivity",
+    "provenance": "reviewed-fictional",
+    "source_id": "quartz-tunnel-history",
+    "version": 1,
+    "title": "Quartz Tunnel QT-714 historical incident",
+    "kind": "historical",
+    "policy": "staff_reference",
+    "queue": "manual-triage",
+    "problem": "Quartz Tunnel shows QT-714: connection pauses on airport hotspot.",
+    "outcome": {
+      "root_cause": "The prior employee reproduced the issue in a separate session.",
+      "resolution": "Open the hotspot portal in your browser and check whether it displays a network acceptance screen.",
+      "observed_outcome": "The previous employee confirmed that the issue stopped."
+    }
+  },
+  {
+    "category": "identity_access",
+    "provenance": "reviewed-fictional",
+    "source_id": "topaz-pass-guide",
+    "version": 1,
+    "title": "Topaz Pass TP-805",
+    "kind": "kb",
+    "policy": "self_help",
+    "sections": [
+      {
+        "id": "checks",
+        "heading": "Safe check",
+        "paragraphs": [
+          "Topaz Pass shows TP-805: challenge loops on registered tablet.",
+          "Check the service name shown on your own sign-in screen. Close the expired challenge window."
+        ],
+        "applicability": {
+          "service": [
+            "Topaz Pass"
+          ],
+          "required": [
+            {
+              "kind": "error_code",
+              "alternatives": [
+                "TP-805"
+              ]
+            },
+            {
+              "kind": "symptom",
+              "alternatives": [
+                "challenge loops",
+                "challenge repeats"
+              ]
+            },
+            {
+              "kind": "environment",
+              "alternatives": [
+                "registered tablet"
+              ]
+            }
+          ],
+          "excluded": [
+            "shared kiosk"
+          ],
+          "authority": "service_owner",
+          "risk": "read_only",
+          "confirmation": "employee"
+        }
+      }
+    ]
+  },
+  {
+    "category": "identity_access",
+    "provenance": "reviewed-fictional",
+    "source_id": "topaz-pass-history",
+    "version": 1,
+    "title": "Topaz Pass TP-805 historical incident",
+    "kind": "historical",
+    "policy": "staff_reference",
+    "queue": "manual-triage",
+    "problem": "Topaz Pass shows TP-805: challenge loops on registered tablet.",
+    "outcome": {
+      "root_cause": "The prior employee reproduced the issue in a separate session.",
+      "resolution": "Check the service name shown on your own sign-in screen. Close the expired challenge window.",
+      "observed_outcome": "The previous employee confirmed that the issue stopped."
+    }
+  },
+  {
+    "category": "email_collaboration",
+    "provenance": "reviewed-fictional",
+    "source_id": "opal-rooms-guide",
+    "version": 1,
+    "title": "Opal Rooms OR-612",
+    "kind": "kb",
+    "policy": "self_help",
+    "sections": [
+      {
+        "id": "checks",
+        "heading": "Safe check",
+        "paragraphs": [
+          "Opal Rooms shows OR-612: calendar stops updating on desktop client.",
+          "Use the calendar refresh control in Opal Rooms and check the last update time."
+        ],
+        "applicability": {
+          "service": [
+            "Opal Rooms"
+          ],
+          "required": [
+            {
+              "kind": "error_code",
+              "alternatives": [
+                "OR-612"
+              ]
+            },
+            {
+              "kind": "symptom",
+              "alternatives": [
+                "calendar stops updating",
+                "calendar freezes"
+              ]
+            },
+            {
+              "kind": "environment",
+              "alternatives": [
+                "desktop client"
+              ]
+            }
+          ],
+          "excluded": [
+            "web client"
+          ],
+          "authority": "service_owner",
+          "risk": "read_only",
+          "confirmation": "employee"
+        }
+      }
+    ]
+  },
+  {
+    "category": "email_collaboration",
+    "provenance": "reviewed-fictional",
+    "source_id": "opal-rooms-history",
+    "version": 1,
+    "title": "Opal Rooms OR-612 historical incident",
+    "kind": "historical",
+    "policy": "staff_reference",
+    "queue": "manual-triage",
+    "problem": "Opal Rooms shows OR-612: calendar stops updating on desktop client.",
+    "outcome": {
+      "root_cause": "The prior employee reproduced the issue in a separate session.",
+      "resolution": "Use the calendar refresh control in Opal Rooms and check the last update time.",
+      "observed_outcome": "The previous employee confirmed that the issue stopped."
+    }
+  },
+  {
+    "category": "software_apps",
+    "provenance": "reviewed-fictional",
+    "source_id": "mica-render-guide",
+    "version": 1,
+    "title": "Mica Render MR-229",
+    "kind": "kb",
+    "policy": "self_help",
+    "sections": [
+      {
+        "id": "checks",
+        "heading": "Safe check",
+        "paragraphs": [
+          "Mica Render shows MR-229: preview turns blank on read-only mode.",
+          "Open the built-in sample preview to check whether the preview pane renders."
+        ],
+        "applicability": {
+          "service": [
+            "Mica Render"
+          ],
+          "required": [
+            {
+              "kind": "error_code",
+              "alternatives": [
+                "MR-229"
+              ]
+            },
+            {
+              "kind": "symptom",
+              "alternatives": [
+                "preview turns blank",
+                "blank preview"
+              ]
+            },
+            {
+              "kind": "environment",
+              "alternatives": [
+                "read-only mode"
+              ]
+            }
+          ],
+          "excluded": [
+            "edit mode"
+          ],
+          "authority": "service_owner",
+          "risk": "read_only",
+          "confirmation": "employee"
+        }
+      }
+    ]
+  },
+  {
+    "category": "software_apps",
+    "provenance": "reviewed-fictional",
+    "source_id": "mica-render-history",
+    "version": 1,
+    "title": "Mica Render MR-229 historical incident",
+    "kind": "historical",
+    "policy": "staff_reference",
+    "queue": "manual-triage",
+    "problem": "Mica Render shows MR-229: preview turns blank on read-only mode.",
+    "outcome": {
+      "root_cause": "The prior employee reproduced the issue in a separate session.",
+      "resolution": "Open the built-in sample preview to check whether the preview pane renders.",
+      "observed_outcome": "The previous employee confirmed that the issue stopped."
+    }
+  }
+]

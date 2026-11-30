@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.settings import Settings
 
-PROMPT_VERSION = "triage-v2"
+PROMPT_VERSION = "triage-v3"
 EMBEDDING_FORMAT = "asymmetric-search-v1"
 logger = logging.getLogger(__name__)
 
@@ -28,6 +28,7 @@ class Decision(BaseModel):
     evidence_ids: list[UUID] = Field(max_length=5)
     rationale: str = Field(min_length=1, max_length=600)
     missing_facts: list[str] = Field(max_length=5)
+    confidence: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
 
 
 class ProviderError(Exception):
@@ -130,7 +131,8 @@ class GeminiProvider:
                         "If the reported facts meet its applicability, the outcome of the check is not a prerequisite. "
                         "List only facts that block safe applicability in missing_facts. "
                         "Never claim diagnostics were run or an issue was resolved. "
-                        "Return a brief decision rationale and missing facts."
+                        "Return a brief decision rationale, missing facts and a confidence estimate "
+                        "from zero to one for your decision, or null if you cannot estimate it."
                     ),
                 ),
             ),

@@ -6,6 +6,7 @@ import type { Session } from './session'
 type Ticket = {
   active_wait?: { id: string; kind: 'clarification' | 'confirmation'; question: string; deadline: string } | null
   has_investigation?: boolean
+  engineer_suggestion_wait?: { id: string; deadline: string } | null
   id: string; reference: string; summary: string; description: string; status: string
   row_version: number; updated_at: string; reported_impact: string; public_outcome: string | null
   allowed_actions: string[]; effective_priority?: string; category?: string; queue_id?: string
@@ -235,6 +236,15 @@ type HistoricalMatch = {
 type InvestigationData = {
   state: string; guidance?: Citation | null; reason?: string; matches?: HistoricalMatch[]
   decision_calls?: number; diagnostic_reads?: number
+  handoff?: {
+    confidence: { estimate: number | null; kind: 'uncalibrated_estimate' }
+    verified_citations: Omit<Citation, 'body'>[]
+    actions: { step_key: string; outcome: string }[]
+    observed_results: { kind: string; outcome: string | null; confirmed: boolean | null }[]
+    rationale: string
+    missing_information: string[]
+    next_steps: string[]
+  } | null
 }
 
 function Investigation({ session, ticket, staff }: { session: Session; ticket: Ticket; staff?: boolean }) {
@@ -246,6 +256,8 @@ function Investigation({ session, ticket, staff }: { session: Session; ticket: T
     refetchInterval: 3000,
   })
   const confirmation = useCommand<Message>(session, path + '/messages')
+  const suggestion = useCommand<Message>(session, path + '/messages')
+  const suggestionWait = staff ? ticket.engineer_suggestion_wait : null
   const sourcePath = (source: string, version: number, chunk: string) =>
     '/api/v1/tickets' + path + '/evidence/' + encodeURIComponent(source) + '/' + version + '/' + chunk
   const result = status.data
@@ -262,7 +274,7 @@ function Investigation({ session, ticket, staff }: { session: Session; ticket: T
   const state = result?.state
   return <section className="panel ticket-conversation" aria-labelledby="investigation">
     <h2 id="investigation">{staff ? 'Investigation handoff' : 'Investigation'}</h2>
-    {status.isPending && <p role="status">Loading investigation�</p>}
+    {status.isPending && <p role="status">Loading investigation…</p>}
     {status.isError && <Failure error={status.error} retry={() => void status.refetch()} />}
     {!status.isError && result && <>
       <p role="status">{state === 'active' ? 'Reviewing your report.' :
@@ -282,19 +294,56 @@ function Investigation({ session, ticket, staff }: { session: Session; ticket: T
         <button type="button" onClick={() => sendConfirmation(true)} disabled={confirmation.isPending}>Yes, resolved</button>
         <button type="button" onClick={() => sendConfirmation(false)} disabled={confirmation.isPending}>No, issue continues</button>
       </>}
+      {suggestionWait && state === 'waiting_for_clarification' && <form className="ticket-form" onSubmit={event => {
+        event.preventDefault()
+        suggestion.mutate({
+          wait_id: suggestionWait.id, audience: 'internal', body: new FormData(event.currentTarget).get('suggestion'),
+        })
+      }}>
+        <label>Verified investigation suggestion
+          <textarea name="suggestion" rows={3} required maxLength={2000}
+            aria-describedby="suggestion-help" />
+        </label>
+        <p id="suggestion-help">Supply the verified service, exact error and conditions before {date(suggestionWait.deadline)}.</p>
+        <button type="submit" disabled={suggestion.isPending}>Continue investigation</button>
+        {suggestion.error && <Failure error={suggestion.error} />}
+      </form>}
       {staff && state === 'escalated' && <>
         <p>Automation outcome <strong>{label(result.reason ?? 'insufficient evidence')}</strong></p>
         <p>Model decisions {result.decision_calls ?? 0}. Diagnostic reads {result.diagnostic_reads ?? 0}.</p>
+        {result.handoff && <>
+          <p>{result.handoff.rationale}</p>
+          <p>AI confidence estimate (uncalibrated) {result.handoff.confidence.estimate ?? 'Unavailable'}</p>
+          <h3>Actions and outcomes</h3>
+          {result.handoff.actions.length ? <ul>{result.handoff.actions.map(action => <li key={action.step_key}>
+            {label(action.step_key)}. {label(action.outcome)}.
+          </li>)}</ul> : <p>No investigation steps were recorded.</p>}
+          {result.handoff.observed_results.map(observation => <p key={observation.kind}>
+            {label(observation.kind)}. {observation.confirmed === false ? 'Requester reported the issue continues.' :
+              observation.confirmed === true ? 'Requester reported success.' : label(observation.outcome ?? 'pending')}.
+          </p>)}
+          <h3>Verified citations</h3>
+          {result.handoff.verified_citations.length ? <ul>{result.handoff.verified_citations.map(citation =>
+            <li key={citation.chunk_id}><a className="text-link"
+              href={sourcePath(citation.source_id, citation.version, citation.chunk_id)}>
+              {citation.title}, version {citation.version}
+            </a></li>)}</ul> : <p>No current guidance citation was recorded.</p>}
+          <h3>Missing information</h3>
+          <ul>{result.handoff.missing_information.map(item => <li key={item}>{item}</li>)}</ul>
+        </>}
         <h3>Potential historical matches</h3>
         {result.matches?.length ? <ul>{result.matches.map(match => <li key={match.id}>
           <a className="text-link" href={sourcePath(match.source_id, match.version, match.id)}>{match.title}</a>
           <p>{match.body}</p>
           <p>Observed outcome. {match.payload.observed_outcome}</p>
         </li>)}</ul> : <p>No eligible historical matches.</p>}
-        <h3>Next step</h3>
-        <p>Confirm the application, error and conditions with the requester before trying a remedy.</p>
+        {result.handoff && <>
+          <h3>Next steps</h3>
+          <ol>{result.handoff.next_steps.map(step => <li key={step}>{step}</li>)}</ol>
+        </>}
       </>}
     </>}
+    {suggestion.isSuccess && <p role="status">Suggestion submitted for investigation.</p>}
     {confirmation.error && <Failure error={confirmation.error} />}
     {confirmation.isSuccess && <p role="status">Outcome sent.</p>}
   </section>
@@ -307,7 +356,7 @@ export function TicketDetail({ session, staff }: { session: Session; staff?: boo
     queryFn: ({ signal }) => request<Ticket>('/' + id, signal), retry: false,
     refetchInterval: query => !staff && query.state.data &&
       (['submitted', 'awaiting_employee'].includes(query.state.data.status) ||
-        query.state.data.has_investigation && query.state.data.status === 'in_progress') ? 3000 : false,
+        query.state.data.has_investigation && ['in_progress', 'awaiting_employee'].includes(query.state.data.status)) ? 3000 : false,
   })
   const back = <Link className="text-link" to={staff ? '/queues' : '/tickets'}>{staff ? 'Support queues' : 'My tickets'}</Link>
   if (query.isPending) return <>{back}<p role="status">Loading ticket…</p></>

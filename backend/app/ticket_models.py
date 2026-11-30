@@ -3,7 +3,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import BigInteger, DateTime, FetchedValue, Text
+from sqlalchemy import BigInteger, DateTime, FetchedValue, Text, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -52,6 +52,7 @@ class TicketMessage(TicketBase):
     body: Mapped[str] = mapped_column(Text)
     wait_id: Mapped[UUID | None]
     advanced_wait: Mapped[bool] = mapped_column(server_default=FetchedValue())
+    engineer_suggestion: Mapped[bool] = mapped_column(server_default=text('false'))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=FetchedValue())
 
 

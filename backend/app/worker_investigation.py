@@ -1,37 +1,15 @@
-"""Provider-backed investigation of reviewed fictional reports."""
+"""Provider-backed investigation with knowledge-owned approvals."""
 
-from hashlib import sha256
 import json
-import re
 from time import monotonic
 from uuid import uuid5
 
 from sqlalchemy import text
 
 from app.ai_provider import ProviderError, SyntheticText
+from app.applicability import relevant_approvals
 from app.evidence import Citation, EvidenceScope, read_citation, search
 from app.human_waits import _event, open_wait
-
-
-# Only exact, reviewed report values and approved procedures may reach Gemini.
-REVIEWED_REPORTS = {
-    'The Linden VPN app reports LV-104 before the sign-in screen on a new network.': (
-        'linden-vpn-guide', 'connectivity',
-        'd17729c7d3d0043530cf3791b0338c3da7060e71b1c674a92bc7874362ec907c',
-    ),
-    'Willow Sign-In displays WS-228 when an approval prompt has expired.': (
-        'willow-sign-in-guide', 'identity_access',
-        '4f410713c18e0c5be638f63571ca8a4db82d648a0df65345e2f54e12c1a3e817',
-    ),
-    'Juniper Mail displays JM-312 and no new messages arrive in its desktop window.': (
-        'juniper-mail-guide', 'email_collaboration',
-        '3baa729275f1d008b26c70636667b057b11e5fb4616cf601d2594949d962979c',
-    ),
-    'Cedar Sketch displays CS-417 while opening a project in read-only preview.': (
-        'cedar-sketch-guide', 'software_apps',
-        'c30df66a3a2a0b8c164500869bc5775e9b69f593fbbd4b60e1c02ab88dbd7326',
-    ),
-}
 
 
 CATEGORY_ROUTES = {
@@ -53,9 +31,16 @@ def current_ticket(db, lease):
 def read_guidance(db, ticket, attempt):
     if attempt is None or attempt["chunk_id"] is None:
         return None
-    return read_citation(db, requester_scope(ticket), Citation(
-        attempt["source_id"], attempt["version"], attempt["chunk_id"],
-    ))
+    scope = requester_scope(ticket)
+    citation = Citation(attempt["source_id"], attempt["version"], attempt["chunk_id"])
+    row = read_citation(db, scope, citation)
+    if row is None:
+        return None
+    if not row.payload.get("applicability"):
+        # Preserve historical display for already resolved pre-metadata runs.
+        return row if ticket["status"] in ("resolved", "closed") else None
+    reports = investigation_reports(db, ticket, attempt["run_id"])
+    return row if approval_still_current(db, scope, citation, reports) else None
 
 
 def attempt_for(db, run_id):
@@ -78,23 +63,49 @@ def record_step(db, lease, step, sequence, outcome):
     db.execute(text("UPDATE workflow_runs SET node_visits = node_visits + 1 WHERE id = :run"), lease.params)
 
 
+def clarification_reply(db, ticket, wait_id):
+    reply = db.scalar(text("""
+        SELECT m.body FROM ticket_messages m
+        JOIN users u ON u.id = m.author_id AND u.organization_id = m.organization_id
+        WHERE m.wait_id = :wait AND m.ticket_id = :ticket AND m.advanced_wait AND u.active
+          AND ((m.author_id = :requester AND m.audience = 'public') OR
+            (m.engineer_suggestion AND m.audience = 'internal' AND u.role = 'engineer' AND EXISTS (
+                SELECT 1 FROM grants g WHERE g.user_id = u.id AND g.organization_id = u.organization_id
+                  AND g.queue_id = :queue AND g.capability = 'queue.read'
+                  AND g.revoked_at IS NULL AND g.valid_from <= statement_timestamp()
+                  AND (g.expires_at IS NULL OR g.expires_at > statement_timestamp())
+            )))
+    """), {"wait": wait_id, "ticket": ticket["id"], "requester": ticket["requester_id"],
+           "queue": ticket["queue_id"]})
+    return reply
+
+def investigation_reports(db, ticket, run_id):
+    wait_id = db.scalar(text("""
+        SELECT id FROM human_waits WHERE run_id = :run AND kind = 'clarification'
+            AND outcome = 'reply' ORDER BY deadline DESC LIMIT 1
+    """), {"run": run_id})
+    if wait_id is None:
+        return [ticket["description"]]
+    reply = clarification_reply(db, ticket, wait_id)
+    return [ticket["description"], reply] if reply else []
+
+
 def reserve_investigation(store, lease, sequence):
-    with store.fenced(lease) as db:
+    with store.fenced(lease, lock_policy=True) as db:
         ticket = current_ticket(db, lease)
         if store.watermark(db, lease) == sequence:
             return ticket, "committed"
-        if sequence == 2 and ticket["reported_impact"] == "individual" and ticket["description"] not in REVIEWED_REPORTS:
-            record_step(db, lease, "investigate", sequence, "clarification")
-            return ticket, "committed"
+        reports = [ticket["description"]]
+        if sequence == 2 and ticket["reported_impact"] == "individual":
+            approvals = relevant_approvals(db, requester_scope(ticket), reports)
+            if not approvals or all(match.missing for match in approvals):
+                record_step(db, lease, "investigate", sequence, "clarification")
+                return ticket, "committed"
         if sequence == 3:
             wait = continuation_wait(db, lease)
-            reply = db.scalar(text("""
-                SELECT body FROM ticket_messages WHERE wait_id = :wait
-                    AND author_id = :requester AND audience = 'public' AND advanced_wait
-            """), {"wait": wait["id"], "requester": ticket["requester_id"]})
-            original_codes = set(re.findall(r"\b[A-Z]{2,}-[0-9]+\b", ticket["description"].upper()))
-            reply_codes = set(re.findall(r"\b[A-Z]{2,}-[0-9]+\b", (reply or "").upper()))
-            ticket = dict(ticket, description=reply if original_codes <= reply_codes else None)
+            reply = clarification_reply(db, ticket, wait["id"])
+            reports = [*reports, reply] if reply else []
+        ticket = dict(ticket, reports=reports)
         inserted = db.scalar(text("""
             INSERT INTO investigation_attempts (run_id, fence) VALUES (:run, :fence)
             ON CONFLICT (run_id) DO NOTHING RETURNING run_id
@@ -103,73 +114,79 @@ def reserve_investigation(store, lease, sequence):
 
 
 def approved_candidate(store, lease, ticket, provider, embedding_model):
-    reviewed = REVIEWED_REPORTS.get(ticket["description"])
     if ticket["reported_impact"] != "individual":
-        return None, "impact_unverified"
-    if reviewed is None:
-        return None, "report_unverified"
-    if provider is None:
-        return None, "provider_unconfigured"
-    source, category, approved_hash = reviewed
+        return None, "impact_unverified", None
     scope = requester_scope(ticket)
-    query = SyntheticText(ticket["description"])
     with store.fenced(lease, lock_policy=True) as db:
-        active = db.scalar(text("""
-            SELECT 1 FROM users WHERE id = :user AND organization_id = :organization
-                AND active AND role = 'employee'
-        """), lease.params | {"user": scope.user_id})
-    if not active:
-        return None, "requester_ineligible"
+        matches = relevant_approvals(db, scope, ticket["reports"])
+    applicable = [match for match in matches if not match.missing]
+    if len(applicable) > 1:
+        return None, "conflicting_evidence", None
+    if not applicable:
+        return None, "report_unverified", None
+    match, = applicable
+    if match.policy.risk == "governed":
+        return None, "governed_action", None
+    if provider is None:
+        return None, "provider_unconfigured", None
+
+    # Build the outbound report only from typed, reviewed public knowledge.
+    # Neither employee prose nor internal suggestions cross the provider boundary.
+    facts = {"service": match.policy.service[0],
+             "confirmed_report_details": [fact.alternatives[0] for fact in match.policy.required]}
     try:
+        query = SyntheticText(" ".join([facts["service"], *facts["confirmed_report_details"]]))
         deadline = monotonic() + min(21, float(store.budget_remaining(lease)))
         embedding = provider.embed(query, deadline)
         with store.fenced(lease, lock_policy=True) as db:
             rows = search(db, scope, query.value, embedding=embedding, model=embedding_model)
-            approved = [
-                row for row in rows
-                if row.source_id == source and row.category == category and row.section_id == "procedure:1"
-                and sha256(row.body.encode()).hexdigest() == approved_hash
-            ]
-            if len(approved) != 1:
-                return None, "evidence_missing"
-            row, = approved
-            citation = Citation(row.source_id, row.version, row.id)
-            if read_citation(db, scope, citation) is None:
-                return None, "evidence_revoked"
+            citation = Citation(match.row.source_id, match.row.version, match.row.id)
+            row = next((row for row in rows if row.id == citation.chunk_id), None)
+            if row is None:
+                return None, "evidence_missing", None
+            if not approval_still_current(db, scope, citation, investigation_reports(db, ticket, lease.run)):
+                return None, "evidence_revoked", None
             reserved = db.scalar(text("""
                 UPDATE workflow_runs SET decision_calls = decision_calls + 1
                 WHERE id = :run AND decision_calls < 6 RETURNING decision_calls
             """), lease.params)
             if reserved is None:
-                return None, "decision_limit"
+                return None, "decision_limit", None
         deadline = monotonic() + min(21, float(store.budget_remaining(lease)))
         decision = provider.decide(SyntheticText(json.dumps({
-            "report": query.value, "evidence": [{"id": str(row.id), "approved_procedure": row.body}],
+            "report": facts, "evidence": [{"id": str(row.id), "category": row.category, "approved_procedure": row.body}],
         })), deadline)
     except ProviderError as error:
-        return None, error.code
+        return None, error.code, None
 
-    if (decision.action != "suggest" or decision.category != category
+    if (decision.action != "suggest" or decision.category != row.category
             or decision.evidence_ids != [row.id] or decision.missing_facts):
-        return None, "model_abstained"
-    return citation, "applicable_procedure"
+        return None, "model_abstained", decision.confidence
+    return citation, "applicable_procedure", decision.confidence
+
+
+def approval_still_current(db, scope, citation, reports):
+    matches = [match for match in relevant_approvals(db, scope, reports) if not match.missing]
+    return len(matches) == 1 and matches[0].row.id == citation.chunk_id
 
 
 def investigate(store, lease, provider, embedding_model, sequence):
     ticket, reserved = reserve_investigation(store, lease, sequence)
     if reserved == "committed":
         return sequence
-    citation, reason = None, "provider_interrupted"
+    citation, reason, confidence = None, "provider_interrupted", None
     if reserved == "reserved":
-        citation, reason = approved_candidate(store, lease, ticket, provider, embedding_model)
+        citation, reason, confidence = approved_candidate(store, lease, ticket, provider, embedding_model)
     with store.fenced(lease, lock_policy=True) as db:
-        if citation is not None and read_citation(db, requester_scope(ticket), citation) is None:
+        if citation is not None and not approval_still_current(
+            db, requester_scope(ticket), citation, investigation_reports(db, ticket, lease.run),
+        ):
             citation, reason = None, "evidence_revoked"
         outcome = "guidance" if citation else "manual_handoff"
         db.execute(text("""
             UPDATE investigation_attempts SET outcome = :outcome, reason = :reason, source_id = :source,
-                version = :version, chunk_id = :chunk WHERE run_id = :run
-        """), lease.params | dict(outcome=outcome, reason=reason, source=citation.source_id if citation else None,
+                version = :version, chunk_id = :chunk, confidence = :confidence WHERE run_id = :run
+        """), lease.params | dict(outcome=outcome, reason=reason, confidence=confidence, source=citation.source_id if citation else None,
                                   version=citation.version if citation else None,
                                   chunk=citation.chunk_id if citation else None))
         record_step(db, lease, "investigate" if sequence == 2 else "investigate_reply", sequence, outcome)
@@ -226,6 +243,7 @@ def finish_investigation(db, lease, error):
         """), lease.params)
         eligible = read_guidance(db, ticket, attempt)
         if latest == "clarification":
+            route(db, lease, None)
             open_wait(db, lease, uuid5(lease.run, "clarification"))
             return "waiting_for_clarification", None
         if latest == "guidance" and eligible:
@@ -244,7 +262,10 @@ def finish_investigation(db, lease, error):
         if attempt and attempt["chunk_id"] and eligible is None:
             error = "evidence_revoked"
         elif lease.kind == "continuation" and continuation_wait(db, lease)["kind"] == "confirmation":
-            error = "confirmation_not_received"
+            wait = continuation_wait(db, lease)
+            error = "confirmation_negative" if wait["confirmed"] is False else "confirmation_not_received"
+        elif lease.kind == "continuation" and continuation_wait(db, lease)["outcome"] == "timeout":
+            error = "clarification_expired"
         elif attempt:
             error = attempt["reason"]
 
