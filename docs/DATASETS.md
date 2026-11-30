@@ -39,3 +39,15 @@ Use reviewed, self-authored fictional enterprise material only. Keep current app
 Import `data/evidence/fictional-v1.json` followed by `data/evidence/fictional-development-v2.json`. Together they contain five KB articles and 20 historical records, with four historical records per category. The 15 additions cover recurring and paraphrased reports, identical codes with distinct causes, and ambiguous reports. The unknown-tool record with RQ-602 has no verified resolution. Historical resolutions remain staff-only and cannot establish that a new report has the same cause.
 
 The local tokenizer counts word runs and punctuation. KB chunking targets 450 local tokens, allows up to 800 in a single intact paragraph, and repeats the preceding paragraph only if it fits within the target and is at most 50 tokens. Split oversized paragraphs during editorial review. Existing imported versions keep their stored chunk IDs and contents. Publish a new document version when an existing article requires rechunking. The local counts approximate model tokens.
+
+## EVAL-120 review draft
+
+The review draft contains 120 proposed cases across 20 fictional scenario families, with 24 primary cases per category. It includes provisional labels, proposed public articles, per-case setup plans and draft checksums. The packet is held outside runtime and development data. Draft provenance prevents accidental ingestion. Fifty proposed labels are marked for independent adjudication. Two independent human reviews, completed fixture setup, final threshold approval and a signed freeze record are pending. No held-out metrics have been calculated.
+
+## Knowledge-owned procedure fixtures
+
+The development corpus in `data/evidence/phase3-generalization-dev.json` introduces four services and staff-scoped histories that are independent of the held-out partition. `fictional-approved-v2.json` is an additive update to the four earlier demo guides. Older document content and its hash remain valid for the original versions. A section with no approval metadata is searchable within its scope and cannot newly authorize guidance. Importing the same JSON with the same source/version is idempotent. An approval change requires a new source version.
+
+Use a new Compose project and unique local port. Install the backend test requirements and run the evaluation harness against the isolated database server. Run from `backend` with `python -m evaluation.runner <development-bundle> --mode deterministic --output <result.json>`. The harness creates and drops separately named databases per case. Use live mode only with synthetic fixtures and the configured Gemini project. Controlled fault hooks and an actual adapter network outage are distinct proofs.
+
+The separate EVAL-120 review draft contains 120 cases across 20 scenario families. It is held outside the repository. A fixture draft carries executable knowledge, actor replies, expiry, grants and revocation hooks. Trusted triage and candidate multi-source behavior need additional runtime verification. Review status and scoring inputs require explicit owner approval and two independent reviews before a held-out run.
