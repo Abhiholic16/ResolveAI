@@ -60,3 +60,7 @@ Foundation routes include sign-in, employee intake and history/detail, and scope
 ## Phase 2.2 application slice
 
 The local stack runs Nginx, FastAPI, PostgreSQL with pgvector and a one-shot migration. Nginx is the only published service. It forwards API requests on the browser's origin and serves the React shell for direct page loads and refreshes. The Overview and System status routes query API readiness. Tickets provides an empty state for future intake and history.
+
+## Phase 3 approved decisions
+
+Use the Google Gen AI SDK with independently configurable generation and embedding IDs. Select stable `gemini-3.1-flash-lite` for low-latency structured decisions and `gemini-embedding-2` with explicit 768-dimensional output. Format asymmetric retrieval queries and documents per Google’s embedding guide and normalize vectors consistently. Use PostgreSQL full-text and exact identifiers plus pgvector cosine. Filter both branches before ranking. Start with 20 candidates per branch and equal-weight reciprocal rank fusion `sum(1 / (60 + rank))`, deduplicate, and take five records with deterministic ties. Allow bounded expansion or reformulation for insufficient evidence. A cross-encoder requires benchmark justification and is disabled by default. Version retrieval settings. [Embedding guide](https://aistudio.google.com/docs/embeddings) · [Generation model](https://aistudio.google.com/docs/models/gemini-3.1-flash-lite) · [Pricing](https://aistudio.google.com/docs/pricing)

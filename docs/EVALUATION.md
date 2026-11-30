@@ -142,3 +142,7 @@ docker compose -p resolveai-phase26-drill start worker
 ```
 
 Before restarting the source worker, compare schema-only dumps and record counts plus row digests under stable ordering. The drill matched 4 users, 8 grants, 3 tickets, 14 domain events, 13 audits, 9 idempotency rows, 4 messages, 3 runs, 5 jobs, 4 ledger rows, 2 waits, 16 checkpoints and 24 pending writes, plus the Alembic and organization rows. On the restored database, employee and engineer ticket reads returned 200 and approver returned 404. The queued continuation succeeded in one attempt, resulting in two ledger steps for its run. A second claim found no work. A repeat on the final schema also matched all 15 tables, including the new live-job index in the schema comparison. The original Compose project and database volume were outside both drills. Hosted backup storage, privileges, encryption and recovery objectives still need release configuration.
+
+## Phase 3 approved decisions
+
+Compare lexical, vector and hybrid on the same frozen retrieval corpus. Tune only on a development split. Report hit rate, Recall@K, MRR, citation validity and grounding, separately from workflow category, decision, abstention and safety results. Similarity and fusion scores are ranking signals. Model confidence is uncalibrated unless measured and never authorizes resolution on its own. Keep the v1.3 release gates separate from any provisional retrieval targets and report actual sample size, mode, failures, latency, tokens and cost. Flagship VPN diagnostic acceptance remains pending Phase 4.
