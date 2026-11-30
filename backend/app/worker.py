@@ -4,29 +4,35 @@ import json
 import logging
 import signal
 from pathlib import Path
-from threading import Event
+from threading import Event, Thread
+from time import monotonic
 from typing import TypedDict
-from uuid import uuid4
+from uuid import uuid4, uuid5
 
 from langgraph.graph import END, START, StateGraph
+from langgraph.types import Command, interrupt
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.database import DatabaseReadiness, make_engine
+from app.human_waits import QUESTION, expire_due
 from app.settings import Settings
 from app.worker_checkpoint import FencedSaver
-from app.worker_store import InvalidProjection, Lease, LeaseLost, WorkerStore
+from app.worker_store import BudgetExceeded, InvalidProjection, Lease, LeaseLost, WorkerStore
 
 logger = logging.getLogger(__name__)
 
 
 class IntakeState(TypedDict, total=False):
     intake_recorded: bool
+    clarification_outcome: str
 
 
 def run_intake(store: WorkerStore, lease: Lease):
     with store.fenced(lease) as db:
         recorded = store.watermark(db, lease) == 1
+        clarify, outcome = store.clarification(db, lease)
+    wait_id = uuid5(lease.run, 'clarification')
     graph = StateGraph(IntakeState)
 
     def record_intake(_: IntakeState) -> IntakeState:
@@ -45,12 +51,32 @@ def run_intake(store: WorkerStore, lease: Lease):
     graph.add_node("confirm_intake", confirm_intake)
     graph.add_conditional_edges(START, next_node, ["record_intake", "confirm_intake"])
     graph.add_edge("record_intake", "confirm_intake")
-    graph.add_edge("confirm_intake", END)
-    graph.compile(checkpointer=FencedSaver(store, lease, int(recorded))).invoke(
-        {"intake_recorded": recorded},
-        {"configurable": {"thread_id": str(lease.run)}, "recursion_limit": 5},
-        durability="sync",
-    )
+    if clarify:
+        def request_clarification(_: IntakeState) -> IntakeState:
+            result = interrupt({"wait_id": str(wait_id), "question": QUESTION})
+            if result not in ("reply", "timeout"):
+                raise InvalidProjection
+            return {"clarification_outcome": result}
+
+        graph.add_node("clarify", request_clarification)
+        graph.add_edge("confirm_intake", "clarify")
+        graph.add_edge("clarify", END)
+    else:
+        graph.add_edge("confirm_intake", END)
+
+    compiled = graph.compile(checkpointer=FencedSaver(store, lease, int(recorded)))
+    config = {"configurable": {"thread_id": str(lease.run)}, "recursion_limit": 24}
+    # A new fence rebuilds the interrupt from the committed ledger and wait identity.
+    # Prior-fence projections and pending writes never authorize a node or effect.
+    result = compiled.invoke({"intake_recorded": recorded}, config, durability="sync")
+    if clarify and not result.get("__interrupt__"):
+        raise InvalidProjection
+    if outcome is not None:
+        resumed = compiled.invoke(Command(resume=outcome), config, durability="sync")
+        if resumed.get("clarification_outcome") != outcome:
+            raise InvalidProjection
+    elif clarify:
+        return wait_id
 
 
 def log(event: str, **fields):
@@ -61,15 +87,34 @@ def process(store: WorkerStore, lease: Lease):
     identifiers = {"job_id": lease.job, "run_id": lease.run, "fence": lease.fence,
                    "attempt": lease.attempts, "worker_id": lease.owner}
     log("job_claimed", **identifiers)
+    renewal_stop = Event()
+
+    def renew():
+        while not renewal_stop.wait(store.lease_seconds / 3):
+            try:
+                store.heartbeat(lease.owner, lease)
+            except (LeaseLost, SQLAlchemyError) as error:
+                lease.interrupted.set()
+                log("lease_renewal_stopped", error_type=type(error).__name__, **identifiers)
+                return
+
+    renewal = Thread(target=renew, daemon=True)
     try:
         store.heartbeat(lease.owner, lease)
+        renewal.start()
         with store.fenced(lease) as db:
             exhausted = lease.attempts > store.max_attempts + store.watermark(db, lease)
         if exhausted:
             result = store.finish(lease, "attempts_exhausted", permanent=True)
         else:
             try:
-                run_intake(store, lease)
+                if store.budget_remaining(lease) <= 0:
+                    raise BudgetExceeded
+                wait_id = run_intake(store, lease)
+                if store.budget_remaining(lease) <= 0:
+                    raise BudgetExceeded
+            except BudgetExceeded:
+                result = store.finish(lease, 'budget_exhausted', permanent=True)
             except InvalidProjection:
                 result = store.finish(lease, "invalid_projection", permanent=True)
             except (LeaseLost, SQLAlchemyError):
@@ -78,10 +123,14 @@ def process(store: WorkerStore, lease: Lease):
                 log("job_error", error_type=type(error).__name__, **identifiers)
                 result = store.finish(lease, "workflow_error", permanent=lease.attempts > store.max_attempts)
             else:
-                result = store.finish(lease)
+                result = store.finish(lease, wait_id=wait_id)
         log("job_finished", state=result, **identifiers)
     except LeaseLost:
         log("job_fenced", **identifiers)
+    finally:
+        renewal_stop.set()
+        if renewal.ident is not None:
+            renewal.join()
 
 
 HEARTBEAT_ID = Path("/tmp/resolveai-worker-id")
@@ -102,7 +151,7 @@ def main():
     logging.getLogger("alembic.runtime.migration").setLevel(logging.WARNING)
     settings = Settings()
     engine = make_engine(settings)
-    store = WorkerStore(engine)
+    store = WorkerStore(engine, demo_clarification=settings.demo_clarification_enabled)
     readiness = DatabaseReadiness(engine)
     stopping = Event()
     owner = str(uuid4())
@@ -114,12 +163,17 @@ def main():
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     log("worker_started", worker_id=owner, paused=settings.worker_paused)
+    next_retention = 0.0
     try:
         while not stopping.is_set():
             try:
                 if readiness.is_ready():
                     store.heartbeat(owner)
                     if not stopping.is_set() and not settings.worker_paused:
+                        expire_due(engine)
+                        if monotonic() >= next_retention:
+                            store.retain()
+                            next_retention = monotonic() + 3600
                         lease = store.claim(owner)
                         if lease:
                             process(store, lease)

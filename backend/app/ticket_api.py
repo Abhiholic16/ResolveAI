@@ -11,10 +11,12 @@ from pydantic import BaseModel, ConfigDict, StringConstraints
 from sqlalchemy import Connection, func, insert, text, update as sql_update
 
 from app.auth import read_session
+from app.human_waits import QUESTION, lookup, settle
 from app.session_api import AuthError, request_token
 from app.ticket_models import AuditEvent, DomainEvent, Job, Ticket, TicketMessage
 
 router = APIRouter(prefix="/api/v1/tickets", tags=["Tickets"])
+operations = APIRouter(prefix="/api/v1/operations", tags=["Operations"])
 Impact = Literal["broad", "team", "individual"]
 Urgency = Literal["immediate", "time_sensitive", "routine"]
 Category = Literal["vpn_connectivity", "identity_access", "email_collaboration", "software_apps", "other_unknown"]
@@ -87,6 +89,11 @@ class TicketFilters(Payload):
 class Page(Payload):
     cursor: str | None = None
     limit: Annotated[int, Query(ge=1, le=100)] = 25
+
+
+class AuditPage(Page):
+    ticket_id: UUID | None = None
+    correlation_id: UUID | None = None
 
 
 def fail(status, code, message):
@@ -166,7 +173,7 @@ def actions(row, principal):
         result.append("close")
     if status in ("resolved", "closed"):
         result.append("reopen")
-    if status in ("submitted", "in_progress"):
+    if status in ("submitted", "in_progress", "awaiting_employee"):
         result.append("cancel")
     return result
 
@@ -178,6 +185,12 @@ def project(db, row, principal):
         ORDER BY e.row_version DESC LIMIT 1""", ticket=row["id"]).scalar()
     result["allowed_actions"] = actions(row, principal)
     result["active_wait"] = None
+    if principal.actor.role == "employee":
+        wait = execute(db, """SELECT id, deadline FROM human_waits
+            WHERE ticket_id = :ticket AND generation = :generation AND outcome IS NULL""",
+                       ticket=row["id"], generation=row["generation"]).mappings().one_or_none()
+        if wait:
+            result["active_wait"] = dict(wait, kind="clarification", question=QUESTION)
     if principal.actor.role == "engineer":
         result.update({key: row[key] for key in STAFF})
     return result
@@ -301,11 +314,47 @@ def detail(id: UUID, request: Request):
         return project(db, ticket(db, principal, id), principal)
 
 
+@router.get("/{id}/runs/{run_id}")
+def run_detail(id: UUID, run_id: UUID, request: Request):
+    with authorized(request) as (db, principal):
+        ticket(db, principal, id)
+        if principal.actor.role != "engineer":
+            missing()
+        run = execute(db, """SELECT id, generation, graph_version, state, terminal_reason, active_ms, node_visits
+            FROM workflow_runs WHERE organization_id = :org AND ticket_id = :ticket AND id = :run""",
+                      org=principal.actor.organization_id, ticket=id, run=run_id).mappings().one_or_none()
+        if run is None:
+            missing()
+        timeline = execute(db, """SELECT id, type, created_at FROM domain_events
+            WHERE organization_id = :org AND ticket_id = :ticket AND run_id = :run
+            ORDER BY created_at, row_version, id""", org=principal.actor.organization_id,
+                           ticket=id, run=run_id).mappings()
+        return dict(run, timeline=[dict(event) for event in timeline])
+
+
+@operations.get("/audit")
+def operational_audit(request: Request, page: Annotated[AuditPage, Query()]):
+    ticket_id, correlation_id = page.ticket_id, page.correlation_id
+    with authorized(request) as (db, principal):
+        if not principal.allows("operations.read"):
+            forbidden()
+        if ticket_id is None and correlation_id is None:
+            fail(422, "invalid_input", "Supply a ticket or correlation identifier.")
+        return paginate(db, page, [principal.model_dump(mode="json"), ticket_id, correlation_id], """
+            SELECT t.id, t.ticket_id, t.correlation_id, t.resource_id, t.created_at,
+                e.id AS event_id, e.type, e.actor_id, e.run_id, e.from_status, e.to_status, e.row_version
+            FROM audit_events t JOIN domain_events e ON e.id = t.event_id
+            WHERE t.organization_id = :org AND (CAST(:ticket AS uuid) IS NULL OR t.ticket_id = :ticket)
+                AND (CAST(:correlation AS uuid) IS NULL OR t.correlation_id = :correlation)
+        """, {"org": principal.actor.organization_id, "ticket": ticket_id, "correlation": correlation_id},
+                        "t.created_at", dict)
+
+
 def message_scope(principal):
     return "AND t.audience = 'public'" if principal.actor.role == "employee" else ""
 
 
-MESSAGE_SQL = """SELECT t.id, t.audience, t.body, t.created_at, u.display_name AS author_display_name
+MESSAGE_SQL = """SELECT t.id, t.audience, t.body, t.created_at, t.wait_id, t.advanced_wait, u.display_name AS author_display_name
     FROM ticket_messages t JOIN users u ON u.id = t.author_id WHERE t.ticket_id = :ticket"""
 
 
@@ -328,17 +377,28 @@ def add_message(id: UUID, payload: Message, request: Request, key: Key):
         row = ticket(db, principal, id, lock=True)
         if principal.actor.role == "employee" and payload.audience != "public":
             forbidden()
+        wait = None
         if payload.wait_id is not None:
-            missing()
+            if principal.actor.role != "employee":
+                missing()
+            wait = lookup(db, id, payload.wait_id)
+            if wait is None:
+                missing()
         command = command_params(principal, "message", key, payload, id)
         previous = replay(db, command)
         if previous:
             message_id = previous["resource_id"]
         else:
+            advanced = wait is not None and settle(
+                db, row, wait, actor=principal.actor.id, correlation=UUID(request.state.request_id),
+            )
+            if wait is not None:
+                row = ticket(db, principal, id)
             message_id = uuid4()
             db.execute(insert(TicketMessage), dict(
                 id=message_id, organization_id=command["org"], ticket_id=id,
                 author_id=command["actor"], audience=payload.audience, body=payload.body,
+                wait_id=payload.wait_id, advanced_wait=advanced,
             ))
             # Internal notes do not change timestamps shown to employees.
             if payload.audience == "public":
@@ -355,11 +415,16 @@ def update(db: Connection, row, changes):
     ).returning(Ticket.__table__)).mappings().one()
 
 
-def fence(db, row, reason):
+def fence(db, row, reason, request, principal):
+    wait_id = execute(db, "SELECT id FROM human_waits WHERE ticket_id = :id AND outcome IS NULL",
+                      id=row["id"]).scalar()
+    if wait_id:
+        settle(db, row, lookup(db, row["id"], wait_id), invalidating=True,
+               actor=principal.actor.id, correlation=UUID(request.state.request_id))
     execute(db, """UPDATE jobs SET state = 'cancelled', fence = fence + 1, lease_owner = NULL, lease_expires_at = NULL
         WHERE ticket_id = :id AND state IN ('queued','retry_scheduled','running')""", id=row["id"])
     execute(db, """UPDATE workflow_runs SET state = 'cancelled', terminal_reason = :reason
-        WHERE ticket_id = :id AND state = 'active'""", id=row["id"], reason=reason)
+        WHERE ticket_id = :id AND state IN ('active', 'waiting_for_clarification')""", id=row["id"], reason=reason)
 
 
 def reopen_queue(db, row, organization):
@@ -433,7 +498,7 @@ def mutate(request, id, payload, key, operation):
                 changes.update(queue_id=queue, assignee_id=None)
         if operation in ("assign", "close", "cancel", "reopen"):
             changes["generation"] = row["generation"] + 1
-            fence(db, row, operation)
+            fence(db, row, operation, request, principal)
         updated = update(db, row, changes)
         kind = {"assign": "assigned", "triage_override": "triage_overridden"}.get(operation, operation)
         event = record(db, request, principal, updated, kind, previous=row["status"], reason=payload.reason)

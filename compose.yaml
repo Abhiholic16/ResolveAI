@@ -1,10 +1,11 @@
 name: resolveai
 
 x-backend: &backend
-  image: resolveai-backend:phase-2.5
+  image: resolveai-backend:phase-2.6
   environment:
     POSTGRES_HOST: db
     AUTH_ORIGIN: ${AUTH_ORIGIN:-http://127.0.0.1:${RESOLVEAI_PORT:-8080}}
+    DEMO_CLARIFICATION_ENABLED: ${DEMO_CLARIFICATION_ENABLED:-false}
     WORKER_PAUSED: ${WORKER_PAUSED:-false}
     AUTH_LOCAL_HTTP: ${AUTH_LOCAL_HTTP:-true}
     AUTH_ORGANIZATION: ${AUTH_ORGANIZATION:-resolveai-demo}

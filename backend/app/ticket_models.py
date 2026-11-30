@@ -50,6 +50,8 @@ class TicketMessage(TicketBase):
     audience: Mapped[str] = mapped_column(Text)
     type: Mapped[str] = mapped_column(Text, server_default=FetchedValue())
     body: Mapped[str] = mapped_column(Text)
+    wait_id: Mapped[UUID | None]
+    advanced_wait: Mapped[bool] = mapped_column(server_default=FetchedValue())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=FetchedValue())
 
 
@@ -59,7 +61,7 @@ class DomainEvent(TicketBase):
     id: Mapped[UUID] = mapped_column(primary_key=True)
     organization_id: Mapped[UUID]
     ticket_id: Mapped[UUID]
-    actor_id: Mapped[UUID]
+    actor_id: Mapped[UUID | None]
     run_id: Mapped[UUID | None]
     type: Mapped[str] = mapped_column(Text)
     from_status: Mapped[str | None] = mapped_column(Text)

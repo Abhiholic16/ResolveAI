@@ -82,3 +82,7 @@ Learning note. The client version prevents silent overwrites. The transaction lo
 ## Phase 2.5 worker checkpoint
 
 Phase 2.5 advances FR-01, FR-02, FR-12 and NFR-04 and exercises the foundation recovery mechanisms used by AC-03b and AC-05. The deterministic intake graph records one durable step and reconstructs its next node after job takeover. The [Phase 2.5 evaluation checkpoint](EVALUATION.md#phase-25-worker-verification-checkpoint) records the gate evidence. The next workflow slice should implement and prove durable human waits and continuation races before provider-backed work.
+
+## Phase 2.6 durable waits checkpoint
+
+This foundation slice covers the clarification subset of WF-01, FR-02, FR-08, FR-09 and FR-12, and the durability and authorization mechanisms used by AC-01a, AC-03b, AC-05 and AC-07b. See [Phase 2.6 evidence](EVALUATION.md#phase-26-foundation-verification). Confirmation, proposal review and approval waits depend on their workflow slices. Registered target binding, diagnostic permissions, simulated integrations and governed mutation remain later work.

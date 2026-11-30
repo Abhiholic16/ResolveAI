@@ -35,6 +35,8 @@ jobs:
           npm test -- --reporter=default --reporter=junit --outputFile=../frontend-tests.xml
           npm run build
       - name: Start Compose
+        env:
+          DEMO_CLARIFICATION_ENABLED: 'true'
         run: |
           printf 'POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 24)" > .env
           docker compose up --build -d --wait --wait-timeout 120
@@ -44,12 +46,22 @@ jobs:
       - name: Verify migrations and same-origin routes
         run: |
           docker compose run --rm --no-deps migrate
-          docker compose exec -T db psql -U resolveai -d resolveai -X -v ON_ERROR_STOP=1 -Atc "SELECT version_num FROM alembic_version" | grep -Fx 0005_worker_recovery
+          docker compose exec -T db psql -U resolveai -d resolveai -X -v ON_ERROR_STOP=1 -Atc "SELECT version_num FROM alembic_version" | grep -Fx 0006_human_waits
           docker compose exec -T db psql -U resolveai -d resolveai -X -v ON_ERROR_STOP=1 -Atc "SELECT '[1,2,3]'::vector <-> '[1,2,3]'::vector" | grep -Fx 0
           curl -fsS http://127.0.0.1:8080/api/v1/health | grep -Fx '{"status":"ok"}'
           curl -fsS http://127.0.0.1:8080/api/v1/ready | grep -Fx '{"status":"ready"}'
           curl -fsS http://127.0.0.1:8080/tickets | grep -F '<div id="root"></div>'
           test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/v1/unknown)" = 404
+      - name: Test the seeded browser workflows
+        env:
+          DEMO_CLARIFICATION_ENABLED: 'true'
+        run: |
+          export DEMO_SEED_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$DEMO_SEED_PASSWORD"
+          docker compose run --pull never --rm --no-deps -T -e DEMO_SEED_PASSWORD api python -m app.seed_demo
+          cd frontend
+          npx playwright install --with-deps chromium
+          npx playwright test
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v4

@@ -112,3 +112,33 @@ An isolated Compose drill used the actual ticket API and worker. It killed an at
 | FND-07 | Open. Edge browser coverage includes keyboard sign-in and triage, ticket intake, role boundaries and refresh. Broader route and accessibility checks remain pending. |
 
 The worker handles deterministic intake only. The foundation lacks durable human waits, continuation dispatch, periodic lease extension for long-running nodes, and heartbeat and checkpoint retention. Add those controls before introducing long-running provider work. The LangGraph package emitted a pending-deprecation notice from its cache module. The worker uses an explicit restricted serializer for the saver.
+
+## Phase 2.6 foundation verification
+
+Local verification passed 40 PostgreSQL-backed Pytest cases, 11 Vitest cases and 8 Microsoft Edge Playwright cases. The TypeScript/Vite production build and both production Compose images built successfully.
+
+| Gate | Evidence and scope |
+| --- | --- |
+| FND-01 | The isolated Compose project built both production images and reported four healthy services with migration exit 0. The synthetic seed ran twice. The authenticated GitHub repository lookup verified `Abhiholic16/ResolveAI` and its `main` branch. See the Foundation workflow for hosted checks on the pushed revision. |
+| FND-02 | The PostgreSQL suite exercised intake, replay after application restart, job persistence and rollback on a failed job insert. The restart test supplies `AI_PROVIDER_URL=http://127.0.0.1:1` as a deliberately unreachable sentinel. The foundation has no provider client and does not consume the setting. |
+| FND-03 | Employee and queue access checks use current database grants. The tests cover direct ticket and run IDs, current queue and operations grants, revocation in a live session, and paginated audit reads. Registered targets and cross-target authorization require simulated integrations. |
+| FND-04 | Playwright exercised employee intake, engineer queue access, assignment, triage, internal notes and resolution. PostgreSQL tests cover stale versions, idempotency and append-only audit history. |
+| FND-05 | Existing real-process crash cases and stale saver checks ran with the clarification tests. Two simultaneous same-key replies and a timeout sweep produced one terminal event and one job. Before deadline, reply won. At deadline, expiry won and the reply remained history. A replacement worker resumed the same job at fence 3 after fence 2 abandoned the resume projection. Renewal success and failure, generation invalidation and wait retention were also tested. |
+| FND-06 | Clean restore matched schema and 15 table counts and row digests. A restored timeout continuation ran once, and employee, engineer and approver route scopes were verified. |
+| FND-07 | Playwright covered keyboard submission, visible focus, accessible labels, sign-in validation, empty messages, denied routes, refresh, deep links, history navigation and the mobile employee and approval layouts. |
+
+The [worker](../backend/app/worker.py) uses a graph recursion limit of 24 and a 120-second active budget measured from PostgreSQL timestamps. It charges retry delays and excludes the human wait and the period before the continuation is claimed. The deterministic nodes use bounded database operations. Provider and diagnostic attempt limits belong to their future implementations. The [worker store](../backend/app/worker_store.py) renews a 30-second lease every 10 seconds by default. On renewal loss the attempt stops making fenced writes and recovery waits for expiry. Heartbeats older than seven days and projections for terminal runs whose newest checkpoint is older than 30 days are eligible for cleanup. The ledger and unresolved recovery state are preserved.
+
+### Phase 2.6 backup and restore
+
+The local drill used a seeded synthetic Compose project named `resolveai-phase26-drill`. Stop its worker after a synthetic continuation is queued, with fixture clients idle. Store the private custom-format archive in the database container for the duration of the drill. Create the verification database with `template0`, then restore into that new database in one transaction.
+
+```powershell
+docker compose -p resolveai-phase26-drill stop worker
+docker compose -p resolveai-phase26-drill exec -T db sh -c 'umask 077 && pg_dump -Fc --no-owner --no-privileges -U resolveai -d resolveai -f /tmp/resolveai-phase26-synthetic.dump'
+docker compose -p resolveai-phase26-drill exec -T db createdb -U resolveai -T template0 resolveai_phase26_restore_check
+docker compose -p resolveai-phase26-drill exec -T db pg_restore --exit-on-error --single-transaction --no-owner --no-privileges -U resolveai -d resolveai_phase26_restore_check /tmp/resolveai-phase26-synthetic.dump
+docker compose -p resolveai-phase26-drill start worker
+```
+
+Before restarting the source worker, compare schema-only dumps and record counts plus row digests under stable ordering. The drill matched 4 users, 8 grants, 3 tickets, 14 domain events, 13 audits, 9 idempotency rows, 4 messages, 3 runs, 5 jobs, 4 ledger rows, 2 waits, 16 checkpoints and 24 pending writes, plus the Alembic and organization rows. On the restored database, employee and engineer ticket reads returned 200 and approver returned 404. The queued continuation succeeded in one attempt, resulting in two ledger steps for its run. A second claim found no work. The original Compose project and database volume were outside the drill. Hosted backup storage, privileges, encryption and recovery objectives still need release configuration.

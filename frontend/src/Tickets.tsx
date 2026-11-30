@@ -4,12 +4,13 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import type { Session } from './session'
 
 type Ticket = {
+  active_wait?: { id: string; kind: 'clarification'; question: string; deadline: string } | null
   id: string; reference: string; summary: string; description: string; status: string
   row_version: number; updated_at: string; reported_impact: string; public_outcome: string | null
   allowed_actions: string[]; effective_priority?: string; category?: string; queue_id?: string
   verified_impact?: string; verified_urgency?: string; assignee_id?: string
 }
-type Message = { id: string; author_display_name: string; audience: string; body: string; created_at: string }
+type Message = { advanced_wait?: boolean; id: string; author_display_name: string; audience: string; body: string; created_at: string }
 type Page<T> = { items: T[]; next_cursor: string | null }
 const impacts = ['individual', 'team', 'broad']
 const urgencies = ['immediate', 'time_sensitive', 'routine']
@@ -205,14 +206,22 @@ function Conversation({ session, ticket, staff }: { session: Session; ticket: Ti
       <form ref={form} className="ticket-form" onSubmit={event => {
         event.preventDefault()
         const data = new FormData(event.currentTarget)
-        send.mutate({ body: data.get('body'), audience: data.get('audience') ?? 'public' })
+        const submitter = (event.nativeEvent as SubmitEvent).submitter
+        const reply = submitter?.getAttribute('value') === 'clarification'
+        send.mutate({ body: data.get('body'), audience: data.get('audience') ?? 'public',
+          ...(reply && ticket.active_wait ? { wait_id: ticket.active_wait.id } : {}) })
       }}>
         {staff && <label>Audience<select name="audience"><option value="public">Public reply</option>
           <option value="internal">Internal note</option></select></label>}
+        {ticket.active_wait && <div>
+          <p>{ticket.active_wait.question}</p>
+          <p>Reply by {date(ticket.active_wait.deadline)}.</p>
+        </div>}
         <label>Message<textarea name="body" rows={3} required maxLength={8000} /></label>
         {send.error && <Failure error={send.error} />}
-        {send.isSuccess && <p role="status">Message posted.</p>}
+        {send.isSuccess && <p role="status">{send.data?.advanced_wait ? 'Clarification sent.' : 'Message posted.'}</p>}
         <button className="primary" disabled={send.isPending}>{send.isPending ? 'Posting…' : 'Post message'}</button>
+        {ticket.active_wait && <button value="clarification" disabled={send.isPending}>Send clarification</button>}
       </form>}
   </section>
 }
@@ -222,6 +231,8 @@ export function TicketDetail({ session, staff }: { session: Session; staff?: boo
   const query = useQuery({
     queryKey: ['tickets', session.actor.id, id],
     queryFn: ({ signal }) => request<Ticket>('/' + id, signal), retry: false,
+    refetchInterval: query => !staff && query.state.data &&
+      ['submitted', 'awaiting_employee'].includes(query.state.data.status) ? 3000 : false,
   })
   const back = <Link className="text-link" to={staff ? '/queues' : '/tickets'}>{staff ? 'Support queues' : 'My tickets'}</Link>
   if (query.isPending) return <>{back}<p role="status">Loading ticket…</p></>

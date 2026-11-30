@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     auth_organization: str = "resolveai-demo"
 
     worker_paused: bool = False
+    demo_clarification_enabled: bool = False
     worker_poll_seconds: float = Field(default=2, ge=0.1, le=10)
 
     @model_validator(mode="after")

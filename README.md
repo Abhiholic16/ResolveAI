@@ -146,3 +146,14 @@ A background worker is a separate process that completes work after the web API 
 Use `docker compose ps -a` to see worker health and `docker compose logs worker` to view structured job events. Logs include job and run IDs, fence, attempt and outcome. To inspect backlog counts, run `SELECT state, count(*) FROM jobs GROUP BY state ORDER BY state;` in PostgreSQL. Retries after workflow errors are scheduled with exponential delay, with up to three execution attempts. Recovering a committed step can use one additional attempt if the prior worker died. Failed jobs leave the ticket available to staff.
 
 See the [Phase 2.5 evaluation checkpoint](docs/EVALUATION.md#phase-25-worker-verification-checkpoint) for verification and the [database contract](docs/DATABASE.md#phase-25-worker-schema-checkpoint) for recovery rules.
+
+## Phase 2.6 durable clarification
+
+Set `DEMO_CLARIFICATION_ENABLED=true` in an isolated, seeded Compose project. Submit a ticket with the exact summary `[ResolveAI demo] Request clarification`. The deterministic worker asks one public question and waits up to 24 hours. The employee can post an ordinary message or explicitly send a clarification. A reply or timeout moves the ticket to Manual Triage for staff follow-up.
+
+- [The wait commands](backend/app/human_waits.py) lock the ticket and wait, then check the PostgreSQL deadline. Closure, the event, the audit entry and the continuation job commit together. A retried request returns the same message. Later replies remain visible in history.
+- [The workflow](backend/app/worker.py) uses LangGraph `interrupt` and `Command(resume=...)`. After a restart or takeover, it reconstructs the interrupt from the stable wait ID and the committed intake step. The continuation consumes the outcome recorded in PostgreSQL.
+- [The worker store](backend/app/worker_store.py) renews the lease during execution. The [checkpoint saver](backend/app/worker_checkpoint.py) checks the same fence as ledger writes. Expired or superseded attempts lose write authority. Checkpoint cleanup protects active and waiting runs.
+- [The restore drill](docs/EVALUATION.md#phase-26-backup-and-restore) shows how to recover the database in isolation and verify that queued work still dispatches exactly once.
+
+Persisted outcomes give operators an audit trail and let work resume after a deployment or outage while people continue to respond on their own schedule.
