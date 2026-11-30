@@ -1,10 +1,11 @@
 name: resolveai
 
 x-backend: &backend
-  image: resolveai-backend:phase-2.4
+  image: resolveai-backend:phase-2.5
   environment:
     POSTGRES_HOST: db
     AUTH_ORIGIN: ${AUTH_ORIGIN:-http://127.0.0.1:${RESOLVEAI_PORT:-8080}}
+    WORKER_PAUSED: ${WORKER_PAUSED:-false}
     AUTH_LOCAL_HTTP: ${AUTH_LOCAL_HTTP:-true}
     AUTH_ORGANIZATION: ${AUTH_ORGANIZATION:-resolveai-demo}
     POSTGRES_DB: ${POSTGRES_DB:-resolveai}
@@ -47,6 +48,21 @@ services:
       test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/v1/ready', timeout=5).close()"]
       interval: 5s
       timeout: 6s
+      retries: 12
+
+  worker:
+    <<: *backend
+    pull_policy: never
+    command: ["python", "-m", "app.worker"]
+    stop_grace_period: 35s
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "from app.worker import healthcheck; raise SystemExit(0 if healthcheck() else 1)"]
+      interval: 5s
+      timeout: 5s
       retries: 12
 
   frontend:

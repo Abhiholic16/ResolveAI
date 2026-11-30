@@ -66,3 +66,9 @@ Alembic `0002_auth` adds organizations, users, queues, grants, sessions, and Pos
 ## Phase 2.4 ticket schema checkpoint
 
 Revisions 0003 and 0004 add versioned ticket records, untrusted text hints, messages, decisions, assignments, outcomes, domain and audit events, request keys, runs and jobs. Intake uses the jobs relation as its durable dispatch boundary. The history triggers reject updates, deletes and truncates. Grant and role changes take the same organization row guard as ticket writes. Compose still uses the local PostgreSQL role for runtime and migration. Hosted role separation and retention remain foundation work.
+
+## Phase 2.5 worker schema checkpoint
+
+Alembic `0005_worker_recovery` preserves existing tickets, runs and jobs and adds the step ledger, checkpoint and pending-write relations, worker heartbeats, and a job error code. The only supported graph is the existing v1.3 intake job. Its fixed ledger outcome and next node are constrained in PostgreSQL. The ledger insert and the run counter update commit together.
+
+The synchronous LangGraph saver uses the worker store's database connection and transaction for every write. The ticket, run and job locks stay held through each saver write and protect the generation, fence, owner and database-clock lease check. The run UUID supplies the thread ID. Each claim uses only checkpoints and pending output from its own fence. On takeover the graph starts from the authoritative ledger and rebuilds its projection. The checkpoint carries a schema version and a ledger watermark. The adapter supports the worker's synchronous invoke path. Saver history, asynchronous invocation and nested graph namespaces are outside the foundation slice.

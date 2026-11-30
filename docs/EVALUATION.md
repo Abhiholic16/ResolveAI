@@ -86,3 +86,29 @@ Commands and outcomes. On the isolated project, the README Compose-backed Pytest
 The local seed adds two scoped destination grants and one backlog grant only to the known synthetic engineer. Browser assignment supports destination queue, queue-only assignment and self-assignment. The API accepts an eligible assignee UUID. Manual triage records the matrix-derived priority and explicit staff rationale. Job records are persisted for Phase 2.5. Target binding, workflow waits, provider integration and governed effects require their respective later slices.
 
 The existing Windows project also built and reached the same migration head using its original resolveai_postgres_data volume and running database container. Production-origin health and readiness both returned 200 on port 8080. All synthetic test logins and writes stayed in the isolated project.
+
+## Phase 2.5 worker verification checkpoint
+
+The saver spike used LangGraph 1.0.10 and langgraph-checkpoint 4.0.1. The Phase 2.5 suite passed 32 backend tests on the PostgreSQL-backed test stack, including six worker cases. The frontend passed 11 unit/component tests, the production build, and seven Edge browser tests. The synchronous graph actually called both `put` and `put_writes` against PostgreSQL. A saver with an independent connection would release the fence check before the save. The application adapter acquires the ticket, run and job locks on the connection that writes each projection, and holds those locks through commit. The tests read back a saved checkpoint and pending write and show that the next fence cannot load either. [LangGraph saver interface](https://reference.langchain.com/python/langgraph.checkpoint/base/BaseCheckpointSaver)
+
+Real PostgreSQL tests raced two claimants, checked retry scheduling and terminal failure, fenced an active lease through manual assignment, and killed a process on both sides of the step commit. A successor rejected stale domain, heartbeat, checkpoint and pending-write operations. When the commit had already succeeded, a test guard would fail if the successor invoked the committed node again.
+
+An isolated Compose drill used the actual ticket API and worker. It killed an attempt immediately after the ledger commit, restarted the worker, API and PostgreSQL, and replayed the intake key to the same ticket. The unpaused service recovered the expired lease and logged a successful second attempt.
+
+| Observation | Job state | Fence | Ledger rows | Intake counter | Checkpoint watermark | Ticket |
+| --- | --- | --- | --- | --- | --- | --- |
+| Intake committed with worker paused | Queued | 0 | 0 | 0 | Absent | Submitted v1 |
+| After process death and service restarts | Running | 1 | 1 | 1 | Absent | Submitted v1 |
+| After worker takeover | Succeeded | 2 | 1 | 1 | 1 | Submitted v1 |
+
+| Gate | Phase 2.5 status |
+| --- | --- |
+| FND-01 | Open. Local Compose, worker health and migration replay passed. Hosted CI for the Phase 2.5 revision remains pending. |
+| FND-02 | Open. Provider-free intake, restart durability, unchanged untriaged state and idempotent replay passed. The separate unreachable configured-provider case remains pending. |
+| FND-03 | Open. Existing request, queue and cross-organization checks passed. Scoped target selection and run or audit resource coverage remain pending as those interfaces are built. |
+| FND-04 | Open. Manual lifecycle integration and worker fencing on assignment passed. Full browser queue-to-resolution evidence remains pending. |
+| FND-05 | Local pass. Saver spike, real PostgreSQL concurrency, stale-write rejection, process crash replay and Compose restart drill passed. |
+| FND-06 | Open. The restart drill used the same volume. A restore into a clean database still needs evidence. |
+| FND-07 | Open. Edge browser coverage includes keyboard sign-in and triage, ticket intake, role boundaries and refresh. Broader route and accessibility checks remain pending. |
+
+The worker handles deterministic intake only. The foundation lacks durable human waits, continuation dispatch, periodic lease extension for long-running nodes, and heartbeat and checkpoint retention. Add those controls before introducing long-running provider work. The LangGraph package emitted a pending-deprecation notice from its cache module. The worker uses an explicit restricted serializer for the saver.

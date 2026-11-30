@@ -78,3 +78,7 @@ The session cookie proves possession of a short-lived credential. The database s
 This slice contributes to FR-01, FR-02, FR-03, FR-09 and FR-12, NFR-01, NFR-02, NFR-04 and NFR-06, and the manual foundation subsets of AC-04b, AC-05a/b and AC-07b. Intake persists queued work and manual assignment fences it. The Phase 2.5 worker, waits, checkpoint recovery and restore drill still determine later foundation exit. See the [Phase 2.4 evidence](EVALUATION.md#phase-24-ticket-verification-checkpoint).
 
 Learning note. The client version prevents silent overwrites. The transaction lock makes version validation, the state change, and the append-only records one indivisible operation. A command key handles the separate case where the commit succeeded but the client missed the response.
+
+## Phase 2.5 worker checkpoint
+
+Phase 2.5 advances FR-01, FR-02, FR-12 and NFR-04 and exercises the foundation recovery mechanisms used by AC-03b and AC-05. The deterministic intake graph records one durable step and reconstructs its next node after job takeover. The [Phase 2.5 evaluation checkpoint](EVALUATION.md#phase-25-worker-verification-checkpoint) records the gate evidence. The next workflow slice should implement and prove durable human waits and continuation races before provider-backed work.

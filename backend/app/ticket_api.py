@@ -356,7 +356,7 @@ def update(db: Connection, row, changes):
 
 
 def fence(db, row, reason):
-    execute(db, """UPDATE jobs SET state = 'cancelled', fence = fence + 1
+    execute(db, """UPDATE jobs SET state = 'cancelled', fence = fence + 1, lease_owner = NULL, lease_expires_at = NULL
         WHERE ticket_id = :id AND state IN ('queued','retry_scheduled','running')""", id=row["id"])
     execute(db, """UPDATE workflow_runs SET state = 'cancelled', terminal_reason = :reason
         WHERE ticket_id = :id AND state = 'active'""", id=row["id"], reason=reason)

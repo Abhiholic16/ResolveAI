@@ -6,3 +6,5 @@ pydantic-settings==2.10.1
 SQLAlchemy==2.0.43
 uvicorn==0.35.0
 argon2-cffi==25.1.0
+langgraph==1.0.10
+langgraph-checkpoint==4.0.1
