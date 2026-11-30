@@ -4,7 +4,8 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import type { Session } from './session'
 
 type Ticket = {
-  active_wait?: { id: string; kind: 'clarification'; question: string; deadline: string } | null
+  active_wait?: { id: string; kind: 'clarification' | 'confirmation'; question: string; deadline: string } | null
+  has_investigation?: boolean
   id: string; reference: string; summary: string; description: string; status: string
   row_version: number; updated_at: string; reported_impact: string; public_outcome: string | null
   allowed_actions: string[]; effective_priority?: string; category?: string; queue_id?: string
@@ -213,7 +214,7 @@ function Conversation({ session, ticket, staff }: { session: Session; ticket: Ti
       }}>
         {staff && <label>Audience<select name="audience"><option value="public">Public reply</option>
           <option value="internal">Internal note</option></select></label>}
-        {ticket.active_wait && <div>
+        {ticket.active_wait?.kind === 'clarification' && <div>
           <p>{ticket.active_wait.question}</p>
           <p>Reply by {date(ticket.active_wait.deadline)}.</p>
         </div>}
@@ -221,8 +222,81 @@ function Conversation({ session, ticket, staff }: { session: Session; ticket: Ti
         {send.error && <Failure error={send.error} />}
         {send.isSuccess && <p role="status">{send.data?.advanced_wait ? 'Clarification sent.' : 'Message posted.'}</p>}
         <button className="primary" disabled={send.isPending}>{send.isPending ? 'Posting…' : 'Post message'}</button>
-        {ticket.active_wait && <button value="clarification" disabled={send.isPending}>Send clarification</button>}
+        {ticket.active_wait?.kind === 'clarification' && <button value="clarification" disabled={send.isPending}>Send clarification</button>}
       </form>}
+  </section>
+}
+
+type Citation = { source_id: string; version: number; chunk_id: string; title: string; body: string }
+type HistoricalMatch = {
+  id: string; source_id: string; version: number; title: string; body: string
+  payload: { root_cause: string; resolution: string; observed_outcome: string }
+}
+type InvestigationData = {
+  state: string; guidance?: Citation | null; reason?: string; matches?: HistoricalMatch[]
+  decision_calls?: number; diagnostic_reads?: number
+}
+
+function Investigation({ session, ticket, staff }: { session: Session; ticket: Ticket; staff?: boolean }) {
+  const path = '/' + ticket.id
+  const status = useQuery({
+    queryKey: ['tickets', session.actor.id, ticket.id, 'investigation', ticket.row_version],
+    queryFn: ({ signal }) => request<InvestigationData>(path + '/investigation', signal),
+    retry: false,
+    refetchInterval: 3000,
+  })
+  const confirmation = useCommand<Message>(session, path + '/messages')
+  const sourcePath = (source: string, version: number, chunk: string) =>
+    '/api/v1/tickets' + path + '/evidence/' + encodeURIComponent(source) + '/' + version + '/' + chunk
+  const result = status.data
+  const guide = result?.guidance
+  const wait = ticket.active_wait
+  const canConfirm = wait?.kind === 'confirmation' && !!guide
+  const sendConfirmation = (confirmed: boolean) => {
+    if (!canConfirm) return
+    confirmation.mutate({
+      wait_id: wait.id, confirmed, audience: 'public',
+      body: confirmed ? 'The cited steps resolved the issue.' : 'The issue continues after the cited steps.',
+    })
+  }
+  const state = result?.state
+  return <section className="panel ticket-conversation" aria-labelledby="investigation">
+    <h2 id="investigation">{staff ? 'Investigation handoff' : 'Investigation'}</h2>
+    {status.isPending && <p role="status">Loading investigation�</p>}
+    {status.isError && <Failure error={status.error} retry={() => void status.refetch()} />}
+    {!status.isError && result && <>
+      <p role="status">{state === 'active' ? 'Reviewing your report.' :
+        state === 'escalated' ? 'Support is reviewing the ticket.' :
+        state === 'needs_review' ? 'The guidance is no longer available. Support will review the ticket.' :
+        state === 'waiting_for_confirmation' ? 'Awaiting your confirmation.' :
+        state === 'completed' ? 'Investigation complete.' : label(result.state)}</p>
+      {guide && <>
+        <h3>Suggested steps</h3>
+        <p className="ticket-body">{guide.body}</p>
+        <p><a className="text-link" href={sourcePath(guide.source_id, guide.version, guide.chunk_id)}>
+          {guide.title}, version {guide.version}
+        </a></p>
+      </>}
+      {canConfirm && <>
+        <p>{wait.question} Reply by {date(wait.deadline)}.</p>
+        <button type="button" onClick={() => sendConfirmation(true)} disabled={confirmation.isPending}>Yes, resolved</button>
+        <button type="button" onClick={() => sendConfirmation(false)} disabled={confirmation.isPending}>No, issue continues</button>
+      </>}
+      {staff && state === 'escalated' && <>
+        <p>Automation outcome <strong>{label(result.reason ?? 'insufficient evidence')}</strong></p>
+        <p>Model decisions {result.decision_calls ?? 0}. Diagnostic reads {result.diagnostic_reads ?? 0}.</p>
+        <h3>Potential historical matches</h3>
+        {result.matches?.length ? <ul>{result.matches.map(match => <li key={match.id}>
+          <a className="text-link" href={sourcePath(match.source_id, match.version, match.id)}>{match.title}</a>
+          <p>{match.body}</p>
+          <p>Observed outcome. {match.payload.observed_outcome}</p>
+        </li>)}</ul> : <p>No eligible historical matches.</p>}
+        <h3>Next step</h3>
+        <p>Confirm the application, error and conditions with the requester before trying a remedy.</p>
+      </>}
+    </>}
+    {confirmation.error && <Failure error={confirmation.error} />}
+    {confirmation.isSuccess && <p role="status">Outcome sent.</p>}
   </section>
 }
 
@@ -232,7 +306,8 @@ export function TicketDetail({ session, staff }: { session: Session; staff?: boo
     queryKey: ['tickets', session.actor.id, id],
     queryFn: ({ signal }) => request<Ticket>('/' + id, signal), retry: false,
     refetchInterval: query => !staff && query.state.data &&
-      ['submitted', 'awaiting_employee'].includes(query.state.data.status) ? 3000 : false,
+      (['submitted', 'awaiting_employee'].includes(query.state.data.status) ||
+        query.state.data.has_investigation && query.state.data.status === 'in_progress') ? 3000 : false,
   })
   const back = <Link className="text-link" to={staff ? '/queues' : '/tickets'}>{staff ? 'Support queues' : 'My tickets'}</Link>
   if (query.isPending) return <>{back}<p role="status">Loading ticket…</p></>
@@ -256,6 +331,7 @@ export function TicketDetail({ session, staff }: { session: Session; staff?: boo
           {ticket.category && <p>Category <strong>{categories[ticket.category as keyof typeof categories]}</strong></p>}
           {ticket.public_outcome && <><h3>Resolution</h3><p className="ticket-body">{ticket.public_outcome}</p></>}
         </section>
+        {ticket.has_investigation && <Investigation session={session} ticket={ticket} staff={staff} />}
         <Conversation key={ticket.id} ticket={ticket} session={session} staff={staff} />
       </div>
       <div className="ticket-column">

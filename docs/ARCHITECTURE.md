@@ -74,3 +74,9 @@ The standalone storage slice covers part of FR-06 and AC-06. Generation, publica
 ## Phase 3 direct evidence boundary
 
 The ticket and exact citation are read in one repeatable-read transaction. Employees project public KB chunks. Engineers project staff references using the ticket's current queue and live grants. The standalone evidence repository still supports the existing grant-filtered staff queries when no ticket queue is supplied. Ticket-scoped callers supply the queue explicitly and reject unclaimed staff tickets before fetching a chunk.
+
+## Phase 3 investigation preview
+
+The opt-in Phase 3 version uses the same queue, lease, renewal, fence, budget and checkpointer as the foundation graph. PostgreSQL allocates one durable investigation reservation per run. A takeover after reservation without a committed result goes to manual review. A takeover after the step commit rebuilds the graph from the ledger and can open the wait without replaying the provider operation. The provider runs outside PostgreSQL transactions.
+
+Only four exact reviewed individual reports or matching clarification replies are eligible for the provider in this preview. Gemini sees the reviewed report and the approved public procedure. The worker checks its structured category, action, citation and missing facts. Publication and confirmation revalidate that exact procedure. A changed or retired citation suppresses guidance on the next read. The engineer view queries the current queue under the current engineer's grants and does not use its historical records as employee context.

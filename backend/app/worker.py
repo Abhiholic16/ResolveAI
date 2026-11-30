@@ -14,10 +14,12 @@ from langgraph.types import Command, interrupt
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.ai_provider import GeminiProvider
 from app.database import DatabaseReadiness, make_engine
 from app.human_waits import QUESTION, expire_due
 from app.settings import Settings
 from app.worker_checkpoint import FencedSaver
+from app.worker_investigation import confirm, continuation_wait, investigate
 from app.worker_store import BudgetExceeded, InvalidProjection, Lease, LeaseLost, WorkerStore
 
 logger = logging.getLogger(__name__)
@@ -79,11 +81,53 @@ def run_intake(store: WorkerStore, lease: Lease):
         return wait_id
 
 
+
+class InvestigationState(TypedDict):
+    ledger_watermark: int
+
+
+def run_investigation(store, lease, provider, embedding_model):
+    with store.fenced(lease) as db:
+        watermark = store.watermark(db, lease)
+        wait = continuation_wait(db, lease) if lease.kind == "continuation" else None
+        clarified = bool(db.scalar(text("""
+            SELECT 1 FROM step_executions WHERE run_id = :run AND step_key = 'investigate_reply'
+        """), lease.params))
+    graph = StateGraph(InvestigationState)
+
+    def record(_: InvestigationState):
+        store.record_intake(lease)
+        return {"ledger_watermark": 1}
+
+    def evaluate(_: InvestigationState):
+        return {"ledger_watermark": investigate(store, lease, provider, embedding_model, 3 if wait else 2)}
+
+    def confirm_outcome(_: InvestigationState):
+        return {"ledger_watermark": confirm(store, lease, 4 if clarified else 3)}
+
+    if wait and wait["kind"] == "confirmation":
+        graph.add_node("confirm", confirm_outcome)
+        graph.add_edge(START, "confirm")
+        graph.add_edge("confirm", END)
+    else:
+        graph.add_node("evaluate", evaluate)
+        if watermark == 0:
+            graph.add_node("record", record)
+            graph.add_edge(START, "record")
+            graph.add_edge("record", "evaluate")
+        else:
+            graph.add_edge(START, "evaluate")
+        graph.add_edge("evaluate", END)
+    compiled = graph.compile(checkpointer=FencedSaver(store, lease, watermark))
+    compiled.invoke({"ledger_watermark": watermark}, {"configurable": {"thread_id": str(lease.run)},
+                                                        "recursion_limit": 24}, durability="sync")
+
+
 def log(event: str, **fields):
     logger.info(json.dumps({"event": event, **fields}, default=str))
 
 
-def process(store: WorkerStore, lease: Lease):
+def process(store: WorkerStore, lease: Lease, provider=None, embedding_model="gemini-embedding-2"):
     identifiers = {"job_id": lease.job, "run_id": lease.run, "fence": lease.fence,
                    "attempt": lease.attempts, "worker_id": lease.owner}
     log("job_claimed", **identifiers)
@@ -110,7 +154,11 @@ def process(store: WorkerStore, lease: Lease):
             try:
                 if store.budget_remaining(lease) <= 0:
                     raise BudgetExceeded
-                wait_id = run_intake(store, lease)
+                wait_id = None
+                if lease.graph_version == "phase3-v1":
+                    run_investigation(store, lease, provider, embedding_model)
+                else:
+                    wait_id = run_intake(store, lease)
                 if store.budget_remaining(lease) <= 0:
                     raise BudgetExceeded
             except BudgetExceeded:
@@ -152,6 +200,7 @@ def main():
     settings = Settings()
     engine = make_engine(settings)
     store = WorkerStore(engine, demo_clarification=settings.demo_clarification_enabled)
+    provider = GeminiProvider(settings) if settings.gemini_api_key else None
     readiness = DatabaseReadiness(engine)
     stopping = Event()
     owner = str(uuid4())
@@ -176,13 +225,15 @@ def main():
                             next_retention = monotonic() + 3600
                         lease = store.claim(owner)
                         if lease:
-                            process(store, lease)
+                            process(store, lease, provider, settings.gemini_embedding_model)
                             continue
             except SQLAlchemyError as error:
                 log("worker_database_unavailable", worker_id=owner, error_type=type(error).__name__)
             stopping.wait(settings.worker_poll_seconds)
     finally:
         HEARTBEAT_ID.unlink(missing_ok=True)
+        if provider is not None:
+            provider.close()
         engine.dispose()
         log("worker_stopped", worker_id=owner)
 

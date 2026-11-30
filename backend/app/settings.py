@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     gemini_embedding_model: str = 'gemini-embedding-2'
     gemini_embedding_dimensions: int = Field(default=768, ge=768, le=768)
 
+    phase3_investigation_enabled: bool = False
     worker_paused: bool = False
     demo_clarification_enabled: bool = False
     worker_poll_seconds: float = Field(default=2, ge=0.1, le=10)

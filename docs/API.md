@@ -94,3 +94,9 @@ The intake, scoped list and detail, ordinary message, assign, triage override an
 ## Phase 3 direct citation access
 
 `GET /api/v1/tickets/{id}/evidence/{source_id}/{version}/{chunk_id}` reads a current exact evidence chunk. The employee needs ownership of the ticket and employee-visible evidence. An engineer needs access to the ticket's claimed queue and a staff reference published to that same queue. An inaccessible ticket, mismatched citation, superseded version or revoked source returns 404. An unauthenticated request returns 401. Responses use `Cache-Control: no-store`. The endpoint returns the chunk ID, source ID, version, section ID, title, body, policy, kind, category and audience-eligible payload.
+
+## Phase 3 investigation projection
+
+A Phase 3 ticket detail includes `has_investigation: true`. `GET /api/v1/tickets/{id}/investigation` returns the current-generation projection under the existing ticket access rules. Employees see workflow status and, where still eligible, one current cited procedure. Engineers see the handoff reason, operation counts and current historical matches from their ticket queue. Those matches are potential analogues and their observed outcomes belong to the historical cases. The projections are audience-specific and carry the API's no-store policy.
+
+A confirmation is an employee public message with the specific confirmation `wait_id` and an explicit boolean `confirmed`. A clarification message carries the clarification `wait_id` without `confirmed`. Ordinary messages omit both. The matching wait and the existing idempotency rules govern whether a message advances the graph. A negative, late or unsupported confirmation cannot produce an automatic resolution.

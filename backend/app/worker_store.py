@@ -32,12 +32,13 @@ class Lease:
     fence: int
     attempts: int
     kind: str = "intake"
+    graph_version: str = "1.3"
     interrupted: Event = field(default_factory=Event, compare=False, repr=False)
 
     @property
     def params(self):
         return {name: getattr(self, name) for name in (
-            "job", "run", "ticket", "organization", "owner", "fence", "attempts", "kind",
+            "job", "run", "ticket", "organization", "owner", "fence", "attempts", "kind", "graph_version",
         )}
 
 
@@ -71,16 +72,19 @@ class WorkerStore:
                         ELSE interval '0 seconds' END
                 FROM candidate WHERE job.id = candidate.id
                 RETURNING job.id AS job, run_id AS run, ticket_id AS ticket,
-                    organization_id AS organization, lease_owner AS owner, fence, attempts, kind
+                    organization_id AS organization, lease_owner AS owner, fence, attempts, kind,
+                    (SELECT graph_version FROM workflow_runs WHERE id = job.run_id)
             """), {"owner": owner, "seconds": self.lease_seconds}).mappings().one_or_none()
             return Lease(**row) if row else None
 
     @contextmanager
-    def fenced(self, lease: Lease):
+    def fenced(self, lease: Lease, *, lock_policy=False):
         if lease.interrupted.is_set():
             raise LeaseLost
         with self.engine.begin() as db:
             params = lease.params
+            if lock_policy:
+                db.execute(text("SELECT id FROM organizations WHERE id = :organization FOR UPDATE"), params)
             generation = db.scalar(text("""
                 SELECT generation FROM tickets WHERE id = :ticket AND organization_id = :organization
                 FOR UPDATE
@@ -88,7 +92,7 @@ class WorkerStore:
             run_generation = db.scalar(text("""
                 SELECT generation FROM workflow_runs
                 WHERE id = :run AND ticket_id = :ticket AND organization_id = :organization
-                    AND state = 'active' AND graph_version = '1.3'
+                    AND state = 'active' AND graph_version = :graph_version
                 FOR UPDATE
             """), params)
             expiry = db.scalar(text("""
@@ -188,9 +192,15 @@ class WorkerStore:
 
     def finish(self, lease: Lease, error: str | None = None, *, permanent: bool = False,
                wait_id: UUID | None = None) -> str:
-        with self.fenced(lease) as db:
+        from app.worker_investigation import finish_investigation
+
+        with self.fenced(lease, lock_policy=lease.graph_version == "phase3-v1") as db:
             params = lease.params
-            if error is None:
+            reason = error
+            if lease.graph_version == "phase3-v1" and (error is None or permanent or lease.attempts >= self.max_attempts):
+                state = "succeeded" if error is None else "failed"
+                run_state, reason = finish_investigation(db, lease, error)
+            elif error is None:
                 if self.watermark(db, lease) != 1:
                     raise InvalidProjection
                 state = "succeeded"
@@ -216,7 +226,7 @@ class WorkerStore:
                     + :retry_ms), node_visits = node_visits + :completed_resume
                 FROM jobs j WHERE r.id = j.run_id AND j.id = :job
             """), {**params, "retry_ms": delay * 1000 if state == "retry_scheduled" else 0,
-                   "completed_resume": int(state == "succeeded" and lease.kind == "continuation")})
+                   "completed_resume": int(state == "succeeded" and lease.kind == "continuation" and lease.graph_version == "1.3")})
             db.execute(text("""
                 UPDATE jobs SET attempt_started_at = NULL, state = :state, last_error = :error, lease_owner = NULL,
                     lease_expires_at = NULL, available_at = CASE WHEN :state = 'retry_scheduled'
@@ -226,5 +236,5 @@ class WorkerStore:
                    "delay": delay})
             db.execute(text("""
                 UPDATE workflow_runs SET state = :state, terminal_reason = :reason WHERE id = :run
-            """), {**params, "state": run_state, "reason": error or ("clarification_handoff" if lease.kind == "continuation" else None)})
+            """), {**params, "state": run_state, "reason": reason or ("clarification_handoff" if lease.kind == "continuation" and lease.graph_version == "1.3" else None)})
             return state

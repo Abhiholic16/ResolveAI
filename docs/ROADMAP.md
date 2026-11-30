@@ -90,3 +90,7 @@ This foundation slice covers the clarification subset of WF-01, FR-02, FR-08, FR
 ## Phase 3 evidence retrieval checkpoint
 
 The additive evidence migration, synthetic import, embedding backfill, and retrieval primitives advance FR-06 and the database-level scope portion of AC-06. See the [observed evidence](EVALUATION.md#phase-3-evidence-storage-and-search-checkpoint). The ticket workflow, employee and engineer projections, held-out evaluation, and original-stack upgrade remain open. The VPN simulated diagnostic and governed unlock approval and execution remain Phase 4.
+
+## Phase 3 investigation preview checkpoint
+
+The opt-in durable investigation now connects the provider, retrieval, clarification, cited self-help, explicit confirmation and engineer handoff. See the [verification record](EVALUATION.md#phase-3-investigation-verification) for the verified paths and remaining release work. The original deployment stays outside this preview.

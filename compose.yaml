@@ -2,11 +2,12 @@ name: resolveai
 
 x-backend: &backend
   image: resolveai-backend:phase-2.6
-  environment:
+  environment: &backend-environment
     POSTGRES_HOST: db
     AUTH_ORIGIN: ${AUTH_ORIGIN:-http://127.0.0.1:${RESOLVEAI_PORT:-8080}}
     DEMO_CLARIFICATION_ENABLED: ${DEMO_CLARIFICATION_ENABLED:-false}
     WORKER_PAUSED: ${WORKER_PAUSED:-false}
+    PHASE3_INVESTIGATION_ENABLED: ${PHASE3_INVESTIGATION_ENABLED:-false}
     AUTH_LOCAL_HTTP: ${AUTH_LOCAL_HTTP:-true}
     AUTH_ORGANIZATION: ${AUTH_ORGANIZATION:-resolveai-demo}
     POSTGRES_DB: ${POSTGRES_DB:-resolveai}
@@ -53,6 +54,9 @@ services:
 
   worker:
     <<: *backend
+    environment:
+      <<: *backend-environment
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
     pull_policy: never
     command: ["python", "-m", "app.worker"]
     stop_grace_period: 35s

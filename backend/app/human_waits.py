@@ -4,6 +4,8 @@ from uuid import uuid4
 
 from sqlalchemy import text
 
+INVESTIGATION_QUESTION = "Which application showed the error, what did it say, and what were you doing at the time?"
+CONFIRMATION_QUESTION = "Did the cited steps resolve your issue?"
 QUESTION = "What error did you see, and which device were you using?"
 DEMO_SUMMARY = "[ResolveAI demo] Request clarification"
 
@@ -32,15 +34,16 @@ def _event(db, ticket, run, wait, actor, kind, status, correlation):
     return params["event"]
 
 
-def open_wait(db, lease, wait_id):
+def open_wait(db, lease, wait_id, kind="clarification"):
     ticket = db.execute(text("SELECT * FROM tickets WHERE id = :ticket"), lease.params).mappings().one()
-    params = {**lease.params, "wait": wait_id, "generation": ticket["generation"]}
+    params = {**lease.params, "wait": wait_id, "generation": ticket["generation"], "kind": kind}
     db.execute(text("""
-        INSERT INTO human_waits (id, organization_id, ticket_id, run_id, generation, deadline)
-        VALUES (:wait, :organization, :ticket, :run, :generation, clock_timestamp() + interval '24 hours')
+        INSERT INTO human_waits (id, organization_id, ticket_id, run_id, generation, deadline, kind)
+        VALUES (:wait, :organization, :ticket, :run, :generation, clock_timestamp() + interval '24 hours', :kind)
     """), params)
-    db.execute(text("UPDATE workflow_runs SET state = 'waiting_for_clarification' WHERE id = :run"), params)
-    _event(db, ticket, lease.run, wait_id, None, "clarification_requested",
+    db.execute(text("UPDATE workflow_runs SET state = :state WHERE id = :run"),
+               params | {"state": f"waiting_for_{kind}"})
+    _event(db, ticket, lease.run, wait_id, None, f"{kind}_requested",
            "awaiting_employee", None)
 
 
@@ -50,20 +53,21 @@ def lookup(db, ticket_id, wait_id):
     """), {"ticket": ticket_id, "wait": wait_id}).mappings().one_or_none()
 
 
-def settle(db, ticket, wait, *, actor=None, correlation=None, invalidating=False):
+def settle(db, ticket, wait, *, actor=None, correlation=None, invalidating=False, confirmed=None):
     if wait["outcome"] is not None:
         return False
     run_state = db.scalar(text("SELECT state FROM workflow_runs WHERE id = :run FOR UPDATE"),
                           {"run": wait["run_id"]})
     due = db.scalar(text("SELECT clock_timestamp() >= :deadline"), {"deadline": wait["deadline"]})
+    wait_kind = wait["kind"]
     if invalidating or wait["generation"] != ticket["generation"]:
         outcome, kind = "invalidated", "wait_invalidated"
-    elif run_state != "waiting_for_clarification":
+    elif run_state != f"waiting_for_{wait_kind}":
         return False
     elif due:
-        outcome, kind = "timeout", "clarification_expired"
+        outcome, kind = "timeout", f"{wait_kind}_expired"
     elif actor is not None:
-        outcome, kind = "reply", "clarification_received"
+        outcome, kind = "reply", f"{wait_kind}_received"
     else:
         return False
 
@@ -71,9 +75,9 @@ def settle(db, ticket, wait, *, actor=None, correlation=None, invalidating=False
     event = _event(db, ticket, wait["run_id"], wait["id"], actor if outcome != "timeout" else None,
                    kind, status, correlation)
     params = dict(wait=wait["id"], event=event, outcome=outcome, job=uuid4(),
-                  run=wait["run_id"], ticket=ticket["id"], org=ticket["organization_id"])
+                  run=wait["run_id"], ticket=ticket["id"], org=ticket["organization_id"], confirmed=confirmed if outcome == "reply" else None)
     db.execute(text("""
-        UPDATE human_waits SET outcome = :outcome, terminal_event_id = :event WHERE id = :wait
+        UPDATE human_waits SET outcome = :outcome, terminal_event_id = :event, confirmed = :confirmed WHERE id = :wait
     """), params)
     if outcome != "invalidated":
         db.execute(text("UPDATE workflow_runs SET state = 'active' WHERE id = :run"), params)

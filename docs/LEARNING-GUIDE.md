@@ -15,3 +15,9 @@ The [Gemini adapter](../backend/app/ai_provider.py) separates the two model IDs 
 An exact citation is the combination of source ID, version and chunk UUID. A UUID alone cannot resolve a citation. Loading a citation through a ticket also checks the actor, the current ticket scope, and the evidence policy in the same database snapshot. Keeping a vector for a retired version is compatible with immediate revocation at read time.
 
 The corpus tests exercise local token counts with long paragraphs. Historical cases bypass KB chunking. That preserves the rank and payload of a historical case as one unit when a symptom recurs with a different cause.
+
+## Phase 3 investigation checkpoint
+
+A provider reservation and a committed decision describe distinct recovery states. The reservation prevents an expired worker from triggering a second logical call. The step ledger tells the successor which state it can publish after checking the current fence and citation. A provider response can suggest a procedure, while only a matching employee confirmation and a current eligible citation can resolve the ticket.
+
+A browser confirmation uses the same wait identity and idempotent message command as clarification. Ordinary conversation never advances the wait. An engineer receives the route and reason when automation abstains, with historical analogues read under current queue grants.

@@ -60,3 +60,7 @@ Take the same locks for command and timeout, then read the database clock. Befor
 ## Recovery authority
 
 Resume from PostgreSQL domain state and the committed-step ledger. Recover the graph projection by folding durable outcomes before invoking the next node. An older checkpoint or pending write cannot undo a wait, budget charge, committed step or receipt. The [Database](DATABASE.md) contract governs fencing and checkpoint persistence. The Phase 2 spike proves this with a harmless foundation step before governed execution is added.
+
+## Phase 3 investigation preview
+
+New tickets may opt into the Phase 3 graph version. Individual reports outside the reviewed set get one clarification wait. Broad or team claims with unverified facts go to urgent Manual Triage. A current reviewed procedure can proceed to confirmation. An explicit positive reply and current citation can resolve the ticket. Missing evidence, interruption with no committed provider result, model abstention, timeout and negative confirmation go to human review. Simulated diagnostics and governed unlock stay in Phase 4.

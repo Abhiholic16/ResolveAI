@@ -11,10 +11,11 @@ from pydantic import BaseModel, ConfigDict, StringConstraints
 from sqlalchemy import Connection, func, insert, text, update as sql_update
 
 from app.auth import read_session
-from app.evidence import Citation, EvidenceScope, read_citation
-from app.human_waits import QUESTION, lookup, settle
+from app.evidence import Citation, EvidenceScope, read_citation, search
+from app.human_waits import CONFIRMATION_QUESTION, INVESTIGATION_QUESTION, QUESTION, lookup, settle
 from app.session_api import AuthError, request_token
 from app.ticket_models import AuditEvent, DomainEvent, Job, Ticket, TicketMessage
+from app.worker_investigation import attempt_for, read_guidance
 
 router = APIRouter(prefix="/api/v1/tickets", tags=["Tickets"])
 operations = APIRouter(prefix="/api/v1/operations", tags=["Operations"])
@@ -53,6 +54,7 @@ class Message(Payload):
     body: Body
     audience: Literal["public", "internal"]
     wait_id: UUID | None = None
+    confirmed: bool | None = None
 
 
 class Versioned(Payload):
@@ -187,11 +189,17 @@ def project(db, row, principal):
     result["allowed_actions"] = actions(row, principal)
     result["active_wait"] = None
     if principal.actor.role == "employee":
-        wait = execute(db, """SELECT id, deadline FROM human_waits
-            WHERE ticket_id = :ticket AND generation = :generation AND outcome IS NULL""",
+        wait = execute(db, """SELECT w.id, w.deadline, w.kind, r.graph_version FROM human_waits w
+            JOIN workflow_runs r ON r.id = w.run_id
+            WHERE w.ticket_id = :ticket AND w.generation = :generation AND w.outcome IS NULL""",
                        ticket=row["id"], generation=row["generation"]).mappings().one_or_none()
         if wait:
-            result["active_wait"] = dict(wait, kind="clarification", question=QUESTION)
+            question = QUESTION
+            if wait["kind"] == "confirmation":
+                question = CONFIRMATION_QUESTION
+            elif wait["graph_version"] == "phase3-v1":
+                question = INVESTIGATION_QUESTION
+            result["active_wait"] = {key: wait[key] for key in ("id", "deadline", "kind")} | {"question": question}
     if principal.actor.role == "engineer":
         result.update({key: row[key] for key in STAFF})
     return result
@@ -211,8 +219,9 @@ def replay(db, command):
 
 
 def command_params(principal, operation, key, payload, ticket_id=None):
+    exclude = {"confirmed"} if isinstance(payload, Message) and payload.confirmed is None else None
     return dict(org=principal.actor.organization_id, actor=principal.actor.id, operation=operation,
-                key=key, digest=digest([ticket_id, payload.model_dump(mode="json")]))
+                key=key, digest=digest([ticket_id, payload.model_dump(mode="json", exclude=exclude)]))
 
 
 def remember(db, command, ticket_id, resource_id):
@@ -253,7 +262,8 @@ def intake(payload: Intake, request: Request, key: Key):
         )).mappings().one()
         execute(db, """INSERT INTO workflow_runs
             (id, organization_id, ticket_id, generation, graph_version, state)
-            VALUES (:run, :org, :ticket, 1, '1.3', 'active')""", **command, ticket=ticket_id, run=run_id)
+            VALUES (:run, :org, :ticket, 1, :graph_version, 'active')""", **command, ticket=ticket_id, run=run_id,
+                graph_version="phase3-v1" if request.app.state.settings.phase3_investigation_enabled else "1.3")
         event = record(db, request, principal, row, "submitted", run=run_id)
         db.execute(insert(Job), dict(id=uuid4(), organization_id=command["org"], ticket_id=ticket_id,
                                      event_id=event, run_id=run_id, kind="intake"))
@@ -312,7 +322,48 @@ def list_tickets(request: Request, filters: Annotated[TicketFilters, Query()]):
 @router.get("/{id}")
 def detail(id: UUID, request: Request):
     with authorized(request) as (db, principal):
-        return project(db, ticket(db, principal, id), principal)
+        row = ticket(db, principal, id)
+        return project(db, row, principal) | {
+            "has_investigation": bool(investigation_run(db, row)),
+        }
+
+
+def investigation_run(db, row):
+    return execute(db, """
+        SELECT id, state, terminal_reason, decision_calls, diagnostic_reads, mutations
+        FROM workflow_runs WHERE ticket_id = :ticket AND generation = :generation
+            AND graph_version = 'phase3-v1'
+    """, ticket=row["id"], generation=row["generation"]).mappings().one_or_none()
+
+
+@router.get("/{id}/investigation")
+def investigation_detail(id: UUID, request: Request):
+    with authorized(request) as (db, principal):
+        row = ticket(db, principal, id)
+        run = investigation_run(db, row)
+        if run is None:
+            missing()
+        if principal.actor.role == "employee":
+            guidance = None
+            if run["state"] in ("waiting_for_confirmation", "completed"):
+                current = read_guidance(db, row, attempt_for(db, run["id"]))
+                if current:
+                    guidance = {"source_id": current.source_id, "version": current.version, "chunk_id": current.id,
+                                "title": current.title, "body": current.body}
+            state = "needs_review" if run["state"] == "waiting_for_confirmation" and not guidance else run["state"]
+            return dict(state=state, guidance=guidance)
+
+        actor = principal.actor
+        matches = []
+        if run["state"] == "escalated" and row["queue_id"] is not None:
+            scope = EvidenceScope(actor.organization_id, actor.id, "staff", row["queue_id"])
+            matches = [dict(item) for item in search(db, scope, row["description"][:2000], mode="lexical")
+                       if item.kind == "historical"]
+        return {
+            "state": run["state"], "reason": run["terminal_reason"],
+            "decision_calls": run["decision_calls"], "diagnostic_reads": run["diagnostic_reads"],
+            "matches": matches,
+        }
 
 
 @router.get("/{id}/evidence/{source_id}/{version}/{chunk_id}")
@@ -402,6 +453,8 @@ def add_message(id: UUID, payload: Message, request: Request, key: Key):
             wait = lookup(db, id, payload.wait_id)
             if wait is None:
                 missing()
+        if (payload.confirmed is not None) != (wait is not None and wait["kind"] == "confirmation"):
+            fail(422, "invalid_confirmation", "Select whether the cited steps resolved the issue.")
         command = command_params(principal, "message", key, payload, id)
         previous = replay(db, command)
         if previous:
@@ -409,6 +462,7 @@ def add_message(id: UUID, payload: Message, request: Request, key: Key):
         else:
             advanced = wait is not None and settle(
                 db, row, wait, actor=principal.actor.id, correlation=UUID(request.state.request_id),
+                confirmed=payload.confirmed,
             )
             if wait is not None:
                 row = ticket(db, principal, id)
@@ -442,7 +496,7 @@ def fence(db, row, reason, request, principal):
     execute(db, """UPDATE jobs SET state = 'cancelled', fence = fence + 1, lease_owner = NULL, lease_expires_at = NULL
         WHERE ticket_id = :id AND state IN ('queued','retry_scheduled','running')""", id=row["id"])
     execute(db, """UPDATE workflow_runs SET state = 'cancelled', terminal_reason = :reason
-        WHERE ticket_id = :id AND state IN ('active', 'waiting_for_clarification')""", id=row["id"], reason=reason)
+        WHERE ticket_id = :id AND state IN ('active', 'waiting_for_clarification', 'waiting_for_confirmation')""", id=row["id"], reason=reason)
 
 
 def reopen_queue(db, row, organization):

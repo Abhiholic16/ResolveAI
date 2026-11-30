@@ -54,3 +54,7 @@ The shared PostgreSQL throttle permits five attempts per normalized login in fiv
 ## Phase 3 approved decisions
 
 Recheck eligibility at retrieval, before generation and publication, and on every artifact or direct citation read. Use exact source, version and chunk references. Engineer-only evidence stays out of employee generation and delivery. Retrieved content is untrusted data. Send only eligible synthetic material to the provider and keep credentials and sensitive content out of requests and telemetry.
+
+## Phase 3 investigation boundary
+
+The worker compares the report to reviewed fictional values before making provider requests. It reads the public procedure through the requester's live employee scope and verifies the reviewed procedure content before generation. Retrieved prose is data. The model's rationale and missing-fact text are never used as guidance. Worker publication and confirmation serialize with document policy updates under the organization lock and revalidate the exact cited dependency. Every artifact and citation read checks current scope independently. The original contract for separate engineer evidence continues to apply.

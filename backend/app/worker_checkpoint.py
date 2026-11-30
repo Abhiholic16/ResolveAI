@@ -40,7 +40,7 @@ class FencedSaver(BaseCheckpointSaver):
             if row["schema_version"] != SCHEMA_VERSION or row["watermark"] != self.store.watermark(db, self.lease):
                 raise InvalidProjection
             checkpoint, metadata = self.serde.loads_typed((row["format"], bytes(row["payload"])))
-            if int(checkpoint["channel_values"].get("intake_recorded", self.base_watermark)) != row["watermark"]:
+            if self.projected_watermark(checkpoint) != row["watermark"]:
                 raise InvalidProjection
             pending = db.execute(text("""
                 SELECT task_id, channel, format, payload FROM graph_pending_writes
@@ -55,9 +55,15 @@ class FencedSaver(BaseCheckpointSaver):
                  for task, channel, fmt, payload in pending],
             )
 
+    def projected_watermark(self, checkpoint):
+        state = checkpoint["channel_values"]
+        if self.lease.graph_version == "phase3-v1":
+            return state.get("ledger_watermark", self.base_watermark)
+        return int(state.get("intake_recorded", self.base_watermark))
+
     def put(self, config, checkpoint, metadata, new_versions):
         params = self.params(config)
-        watermark = int(checkpoint["channel_values"].get("intake_recorded", self.base_watermark))
+        watermark = self.projected_watermark(checkpoint)
         fmt, payload = self.serde.dumps_typed((checkpoint, metadata))
         with self.store.fenced(self.lease) as db:
             head = db.execute(text("""
