@@ -1,0 +1,336 @@
+[
+  {
+    "source_id": "linden-vpn-guide",
+    "version": 2,
+    "title": "Linden VPN LV-104",
+    "category": "connectivity",
+    "kind": "kb",
+    "policy": "self_help",
+    "provenance": "reviewed-fictional",
+    "sections": [
+      {
+        "id": "applicability",
+        "heading": "When this applies",
+        "paragraphs": [
+          "The Linden VPN app reports LV-104 before the sign-in screen on a new network."
+        ]
+      },
+      {
+        "id": "procedure",
+        "heading": "Approved next steps",
+        "paragraphs": [
+          "The Linden VPN app reports LV-104 before the sign-in screen on a new network.",
+          "Open a normal website in your browser. If the network shows a welcome page, finish the network sign-in there. Then reopen Linden VPN and try once.",
+          "If the symptom remains, report the exact error and the result of the step to the service desk."
+        ],
+        "applicability": {
+          "service": [
+            "Linden VPN"
+          ],
+          "required": [
+            {
+              "kind": "error_code",
+              "alternatives": [
+                "LV-104"
+              ]
+            },
+            {
+              "kind": "symptom",
+              "alternatives": [
+                "before the sign-in screen",
+                "before I can sign in"
+              ]
+            },
+            {
+              "kind": "environment",
+              "alternatives": [
+                "new network"
+              ]
+            }
+          ],
+          "excluded": [
+            "managed office network"
+          ],
+          "authority": "service_owner",
+          "risk": "read_only",
+          "confirmation": "employee"
+        }
+      }
+    ]
+  },
+  {
+    "source_id": "linden-vpn-case",
+    "version": 1,
+    "title": "Linden VPN LV-104 resolved case",
+    "category": "connectivity",
+    "kind": "historical",
+    "policy": "staff_reference",
+    "provenance": "reviewed-fictional",
+    "queue": "manual-triage",
+    "problem": "The Linden VPN app reports LV-104 before the sign-in screen on a new network.",
+    "outcome": {
+      "root_cause": "The guest network welcome page was still pending.",
+      "resolution": "Opened the guest welcome page in the browser and completed network sign-in.",
+      "observed_outcome": "Linden VPN displayed its sign-in screen on the next attempt."
+    }
+  },
+  {
+    "source_id": "willow-sign-in-guide",
+    "version": 2,
+    "title": "Willow Sign-In WS-228",
+    "category": "identity_access",
+    "kind": "kb",
+    "policy": "self_help",
+    "provenance": "reviewed-fictional",
+    "sections": [
+      {
+        "id": "applicability",
+        "heading": "When this applies",
+        "paragraphs": [
+          "Willow Sign-In displays WS-228 when an approval prompt has expired."
+        ]
+      },
+      {
+        "id": "procedure",
+        "heading": "Approved next steps",
+        "paragraphs": [
+          "Willow Sign-In displays WS-228 when an approval prompt has expired.",
+          "Return to the original sign-in page. Start one fresh request and approve it only if the service and device match your own sign-in.",
+          "If the symptom remains, report the exact error and the result of the step to the service desk."
+        ],
+        "applicability": {
+          "service": [
+            "Willow Sign-In"
+          ],
+          "required": [
+            {
+              "kind": "error_code",
+              "alternatives": [
+                "WS-228"
+              ]
+            },
+            {
+              "kind": "symptom",
+              "alternatives": [
+                "approval prompt expired",
+                "approval prompt has expired"
+              ]
+            }
+          ],
+          "excluded": [],
+          "authority": "service_owner",
+          "risk": "read_only",
+          "confirmation": "employee"
+        }
+      }
+    ]
+  },
+  {
+    "source_id": "willow-sign-in-case",
+    "version": 1,
+    "title": "Willow Sign-In WS-228 resolved case",
+    "category": "identity_access",
+    "kind": "historical",
+    "policy": "staff_reference",
+    "provenance": "reviewed-fictional",
+    "queue": "identity",
+    "problem": "Willow Sign-In displays WS-228 when an approval prompt has expired.",
+    "outcome": {
+      "root_cause": "The employee opened an approval request after its validity window.",
+      "resolution": "Discarded the old prompt and initiated one fresh sign-in from the service window.",
+      "observed_outcome": "The fresh prompt completed and the employee opened the requested workspace."
+    }
+  },
+  {
+    "source_id": "juniper-mail-guide",
+    "version": 2,
+    "title": "Juniper Mail JM-312",
+    "category": "email_collaboration",
+    "kind": "kb",
+    "policy": "self_help",
+    "provenance": "reviewed-fictional",
+    "sections": [
+      {
+        "id": "applicability",
+        "heading": "When this applies",
+        "paragraphs": [
+          "Juniper Mail displays JM-312 and no new messages arrive in its desktop window."
+        ]
+      },
+      {
+        "id": "procedure",
+        "heading": "Approved next steps",
+        "paragraphs": [
+          "Juniper Mail displays JM-312 and no new messages arrive in its desktop window.",
+          "Check whether the desktop app shows Work Offline. If it does, turn Work Offline off and wait for the inbox to refresh.",
+          "If the symptom remains, report the exact error and the result of the step to the service desk."
+        ],
+        "applicability": {
+          "service": [
+            "Juniper Mail"
+          ],
+          "required": [
+            {
+              "kind": "error_code",
+              "alternatives": [
+                "JM-312"
+              ]
+            },
+            {
+              "kind": "symptom",
+              "alternatives": [
+                "new messages do not arrive",
+                "no new messages arrive",
+                "messages stopped arriving"
+              ]
+            },
+            {
+              "kind": "environment",
+              "alternatives": [
+                "desktop window",
+                "desktop app"
+              ]
+            }
+          ],
+          "excluded": [],
+          "authority": "service_owner",
+          "risk": "read_only",
+          "confirmation": "employee"
+        }
+      }
+    ]
+  },
+  {
+    "source_id": "juniper-mail-case",
+    "version": 1,
+    "title": "Juniper Mail JM-312 resolved case",
+    "category": "email_collaboration",
+    "kind": "historical",
+    "policy": "staff_reference",
+    "provenance": "reviewed-fictional",
+    "queue": "manual-triage",
+    "problem": "Juniper Mail displays JM-312 and no new messages arrive in its desktop window.",
+    "outcome": {
+      "root_cause": "The desktop client had been left in Work Offline mode.",
+      "resolution": "Turned off Work Offline in the desktop client.",
+      "observed_outcome": "Existing queued inbox messages synchronized."
+    }
+  },
+  {
+    "source_id": "cedar-sketch-guide",
+    "version": 2,
+    "title": "Cedar Sketch CS-417",
+    "category": "software_apps",
+    "kind": "kb",
+    "policy": "self_help",
+    "provenance": "reviewed-fictional",
+    "sections": [
+      {
+        "id": "applicability",
+        "heading": "When this applies",
+        "paragraphs": [
+          "Cedar Sketch displays CS-417 while opening a project in read-only preview."
+        ]
+      },
+      {
+        "id": "procedure",
+        "heading": "Approved next steps",
+        "paragraphs": [
+          "Cedar Sketch displays CS-417 while opening a project in read-only preview.",
+          "Save a local copy through the app's Save a Copy menu if your project policy permits it. Open that copy in the editor.",
+          "If the symptom remains, report the exact error and the result of the step to the service desk."
+        ],
+        "applicability": {
+          "service": [
+            "Cedar Sketch"
+          ],
+          "required": [
+            {
+              "kind": "error_code",
+              "alternatives": [
+                "CS-417"
+              ]
+            },
+            {
+              "kind": "symptom",
+              "alternatives": [
+                "opening a project",
+                "open a project"
+              ]
+            },
+            {
+              "kind": "environment",
+              "alternatives": [
+                "read-only preview"
+              ]
+            }
+          ],
+          "excluded": [],
+          "authority": "service_owner",
+          "risk": "read_only",
+          "confirmation": "employee"
+        }
+      }
+    ]
+  },
+  {
+    "source_id": "cedar-sketch-case",
+    "version": 1,
+    "title": "Cedar Sketch CS-417 resolved case",
+    "category": "software_apps",
+    "kind": "historical",
+    "policy": "staff_reference",
+    "provenance": "reviewed-fictional",
+    "queue": "manual-triage",
+    "problem": "Cedar Sketch displays CS-417 while opening a project in read-only preview.",
+    "outcome": {
+      "root_cause": "The project had been opened from an exported preview package.",
+      "resolution": "Saved a permitted working copy using Save a Copy and opened it in the editor.",
+      "observed_outcome": "The copy opened in the editor and the original preview remained intact."
+    }
+  },
+  {
+    "source_id": "alder-workspace-guide",
+    "version": 1,
+    "title": "Alder Workspace AW-991",
+    "category": "unknown",
+    "kind": "kb",
+    "policy": "staff_reference",
+    "provenance": "reviewed-fictional",
+    "queue": "manual-triage",
+    "sections": [
+      {
+        "id": "applicability",
+        "heading": "When this applies",
+        "paragraphs": [
+          "An unidentified tool inside Alder Workspace shows AW-991. No app name is visible."
+        ]
+      },
+      {
+        "id": "procedure",
+        "heading": "Approved next steps",
+        "paragraphs": [
+          "An unidentified tool inside Alder Workspace shows AW-991. No app name is visible.",
+          "Record the exact error and the action immediately before it. Ask the service desk to identify the tool before trying a remedy.",
+          "If the symptom remains, report the exact error and the result of the step to the service desk."
+        ]
+      }
+    ]
+  },
+  {
+    "source_id": "alder-workspace-case",
+    "version": 1,
+    "title": "Alder Workspace AW-991 resolved case",
+    "category": "unknown",
+    "kind": "historical",
+    "policy": "staff_reference",
+    "provenance": "reviewed-fictional",
+    "queue": "manual-triage",
+    "problem": "An unidentified tool inside Alder Workspace shows AW-991. No app name is visible.",
+    "outcome": {
+      "root_cause": "The panel title was hidden and the reporter initially identified the host workspace as the app.",
+      "resolution": "The engineer verified the installed tool with the reporter and routed the request to its fictional owner.",
+      "observed_outcome": "The application owner reproduced the problem and corrected the training workspace configuration."
+    }
+  }
+]

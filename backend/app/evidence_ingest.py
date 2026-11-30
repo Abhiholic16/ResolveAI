@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, TypeAdapte
 from sqlalchemy import Connection, Engine, text
 
 from app.ai_provider import EMBEDDING_FORMAT, GeminiProvider, Provider, ProviderError, SyntheticText
+from app.applicability import Applicability
 from app.database import make_engine
 from app.evidence import exact_terms, unit_vector
 from app.settings import Settings
@@ -29,6 +30,7 @@ class Section(BaseModel):
     id: Identifier
     heading: ShortText
     paragraphs: list[Body] = Field(min_length=1, max_length=40)
+    applicability: Applicability | None = None
 
 
 class Outcome(BaseModel):
@@ -69,6 +71,12 @@ class EvidenceDocument(BaseModel):
             raise ValueError("staff references require a queue")
         SyntheticText(self.title)
         for section in self.sections:
+            if section.applicability:
+                if self.policy != "self_help" or self.category == "unknown":
+                    raise ValueError("action approval requires categorized employee knowledge")
+                if len(list(section_chunks(section.paragraphs))) != 1:
+                    raise ValueError("an approved procedure must fit in one complete chunk")
+                SyntheticText(section.applicability.model_dump_json())
             SyntheticText(section.heading)
             for paragraph in section.paragraphs:
                 SyntheticText(paragraph)
@@ -124,7 +132,8 @@ def document_chunks(document: EvidenceDocument):
         return
     for section in document.sections:
         for index, body in enumerate(section_chunks(section.paragraphs), 1):
-            yield f"{section.id}:{index}", f"{document.title} — {section.heading}", body, {}
+            payload = {"applicability": section.applicability.model_dump()} if section.applicability else {}
+            yield f"{section.id}:{index}", f"{document.title} — {section.heading}", body, payload
 
 
 def ingest(connection: Connection, organization: str, documents: list[EvidenceDocument]) -> int:
@@ -137,7 +146,11 @@ def ingest(connection: Connection, organization: str, documents: list[EvidenceDo
             "organization_id": organization_id, "source_id": document.source_id,
             "version": document.version,
         }
-        content_hash = digest(document.model_dump(mode="json"))
+        content = document.model_dump(mode="json")
+        for section in content["sections"]:
+            if section["applicability"] is None:
+                del section["applicability"]
+        content_hash = digest(content)
         existing = connection.execute(text("""
             SELECT content_hash FROM evidence_documents
             WHERE organization_id=:organization_id AND source_id=:source_id AND version=:version
