@@ -64,7 +64,11 @@ class WorkerStore:
                     lease_expires_at = clock_timestamp() + make_interval(secs => :seconds),
                     fence = (SELECT max(previous.fence) + 1 FROM jobs previous WHERE previous.run_id = job.run_id),
                     attempts = attempts + 1,
-                    attempt_started_at = coalesce(attempt_started_at, clock_timestamp())
+                    attempt_started_at = clock_timestamp() - CASE
+                        WHEN job.state = 'running' AND job.attempt_started_at IS NOT NULL THEN
+                            least(interval '120 seconds', greatest(interval '0 seconds',
+                                job.lease_expires_at - job.attempt_started_at))
+                        ELSE interval '0 seconds' END
                 FROM candidate WHERE job.id = candidate.id
                 RETURNING job.id AS job, run_id AS run, ticket_id AS ticket,
                     organization_id AS organization, lease_owner AS owner, fence, attempts, kind
@@ -207,9 +211,9 @@ class WorkerStore:
                 state, run_state = "retry_scheduled", "active"
             delay = 2 ** min(lease.attempts, 6)
             db.execute(text("""
-                UPDATE workflow_runs r SET active_ms = active_ms + greatest(0,
+                UPDATE workflow_runs r SET active_ms = least(120000, active_ms + greatest(0,
                     (1000 * extract(epoch FROM clock_timestamp() - j.attempt_started_at))::bigint)
-                    + :retry_ms, node_visits = node_visits + :completed_resume
+                    + :retry_ms), node_visits = node_visits + :completed_resume
                 FROM jobs j WHERE r.id = j.run_id AND j.id = :job
             """), {**params, "retry_ms": delay * 1000 if state == "retry_scheduled" else 0,
                    "completed_resume": int(state == "succeeded" and lease.kind == "continuation")})

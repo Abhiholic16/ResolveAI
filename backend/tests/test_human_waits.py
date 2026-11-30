@@ -166,3 +166,20 @@ def test_retention_protects_wait_checkpoint(paused):
     with worker.engine.connect() as db:
         assert db.scalar(text("SELECT count(*) FROM graph_checkpoints")) > 0
         assert not db.scalar(text("SELECT 1 FROM worker_heartbeats WHERE worker_id = 'old'"))
+
+
+def test_takeover_charges_only_the_expired_lease_segment(job):
+    worker, _, _, _ = job
+    stale = worker.claim("crashed-before-outage")
+    with worker.engine.begin() as db:
+        db.execute(text("""
+            UPDATE jobs SET attempt_started_at = clock_timestamp() - interval '5 minutes 2 seconds',
+                lease_expires_at = clock_timestamp() - interval '5 minutes'
+            WHERE id = :job
+        """), stale.params)
+    successor = worker.claim("after-outage")
+    assert successor and successor.fence == stale.fence + 1
+    assert 115 < worker.budget_remaining(successor) < 119
+    process(worker, successor)
+    with worker.engine.connect() as db:
+        assert db.scalar(text("SELECT active_ms FROM workflow_runs WHERE id = :run"), successor.params) in range(2000, 5000)
