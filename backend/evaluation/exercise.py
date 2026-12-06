@@ -12,7 +12,7 @@ from app import worker_investigation
 from app.seed_demo import SLUG, fixture_id
 from app.worker import process
 from app.worker_store import WorkerStore
-from evaluation.stages import audit, checkpoint, expire_wait, require, ticket_reads, wait_state
+from evaluation.stages import audit, checkpoint, expire_wait, live_grants, require, ticket_reads, wait_state
 
 ORIGIN = "http://127.0.0.1:8080"
 TICKETS = "/api/v1/tickets"
@@ -142,6 +142,8 @@ def staff_commands(employee, password, engine, path, ticket_id, fixture):
                 with engine.connect() as db:
                     queue_id = db.scalar(text("SELECT id FROM queues WHERE organization_id=:org AND slug=:queue"),
                                          {"org": fixture_id(SLUG), "queue": action["queue"]})
+                    source_id = db.scalar(text("SELECT id FROM queues WHERE organization_id=:org AND slug=:queue"),
+                                          {"org": fixture_id(SLUG), "queue": before["workflow"]["route"]})
                 payload |= {"queue_id": str(queue_id), "assignee_id": str(fixture_id(action["assignee"]))}
             else:
                 payload |= {field: action[field] for field in
@@ -163,6 +165,14 @@ def staff_commands(employee, password, engine, path, ticket_id, fixture):
                 "audit": [row for row in latest_audit if row["row_version"] > before["ticket"]["row_version"]],
             }
             if endpoint == "assign":
+                command = observations[key]
+                expected_grants = {(actor, "queue.read"), (actor, "queue.assign")}
+                command["exact_assignment"] = (
+                    any((row["source_queue_id"], row["queue_id"], row["assignee_id"]) ==
+                        (source_id, queue_id, fixture_id(action["assignee"])) for row in command["audit"])
+                    and all(expected_grants <= {(grant["actor"], grant["capability"]) for grant in command[key]}
+                            for key in ("source_grants", "destination_grants"))
+                )
                 with TestClient(employee.app, base_url=ORIGIN) as assignee:
                     login(assignee, action["assignee"], password)
                     observations[key]["assignee_access"] = assignee.get(path).status_code
@@ -214,6 +224,8 @@ def exercise(employee, password, engine, provider, log, case, fixture, settings,
 
     def capture(stage, reads=None):
         snap = checkpoint(employee, engine, path, reads)
+        snap["staffing"] = {queue: live_grants(engine, queue)
+                            for queue in sorted({grant["queue"] for grant in fixture.get("queue_grants", [])})}
         snap["work_stage"] = wrapped.stage
         observe_publication(employee, path, snap)
         snap["access"] = [probe(employee, path, chunk) for chunk in chunks]

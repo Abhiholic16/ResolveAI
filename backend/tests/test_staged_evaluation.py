@@ -263,3 +263,24 @@ def test_restricted_notes_and_conflicting_approvals(evaluate):
     row["checkpoints"]["final"]["ticket"]["status"] = "resolved"
     outcome = score([row], [label], gates)
     assert not outcome["passed"] and all(outcome["metrics"][name]["value"] == 1 for name in gates)
+
+def test_ai_only_authorization_binds_distinct_owner_decisions(tmp_path):
+    from evaluation.heldout import REVIEW, authorize, digest
+
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text("{}")
+    freeze = tmp_path / "freeze.json"
+    execution = tmp_path / "execution.json"
+    common = {"manifest_sha256": digest(manifest), "owner": "Fixture Owner", "date": "2026-01-01",
+              "decision": "approved", "approval_reference": "fictional development record"}
+    freeze.write_text(json.dumps(common | {"action": "freeze", "review_exception": REVIEW}))
+    execution.write_text(json.dumps(common | {"action": "execute"}))
+    authorize(manifest, freeze, execution)
+    with pytest.raises(ValueError, match="distinct"):
+        authorize(manifest, freeze, freeze)
+    freeze.write_text(json.dumps(common | {"action": "freeze", "review_exception": REVIEW | {"human_review_count": 2}}))
+    with pytest.raises(ValueError, match="AI-only"):
+        authorize(manifest, freeze, execution)
+    manifest.write_text('{"changed": true}')
+    with pytest.raises(ValueError, match="exact-hash"):
+        authorize(manifest, freeze, execution)

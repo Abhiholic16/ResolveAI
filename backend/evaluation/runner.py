@@ -24,6 +24,7 @@ from app.main import create_app
 from app.seed_demo import SLUG, fixture_id, seed
 from app.settings import Settings
 from evaluation.exercise import ORIGIN, exercise
+from evaluation.heldout import authorize, runtime_fixture, validated_inputs
 from evaluation.provider_faults import fault_adapter
 from evaluation.scoring import score, staged_failures
 
@@ -34,20 +35,15 @@ def read(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def load_bundle(path, allow_frozen):
+def load_bundle(path, allow_frozen, freeze=None, execution=None):
     if (path / "manifest.readiness.json").exists():
         raise ValueError("A readiness candidate cannot be executed")
     manifest = read(path / "manifest.json")
     if manifest["partition"] == "held-out":
-        reviews = manifest.get("human_review_records", [])
-        if (not allow_frozen or manifest["status"] != "frozen"
-                or not manifest.get("owner_approval_record")
-                or len({review["reviewer_id"] for review in reviews if review.get("record")}) < 2):
-            raise ValueError("Held-out execution requires two independent review records and an owner-approved freeze")
-        expected = {"cases.json", "fixtures.json", "answer-key.json", "thresholds.json"}
-        expected.update(name for name in SCORING_FILES if (path / name).exists())
-        if set(manifest["files_sha256"]) != expected:
-            raise ValueError("Frozen manifest must cover all execution and scoring inputs")
+        if not allow_frozen:
+            raise ValueError("Held-out execution requires explicit opt-in")
+        authorize(path / "manifest.json", freeze, execution)
+        return validated_inputs(path)
     elif manifest["partition"] != "development" or manifest["status"] != "development":
         raise ValueError("Unsupported evaluation partition")
     for name, digest in manifest.get("files_sha256", {}).items():
@@ -113,18 +109,6 @@ def database(settings):
         admin.dispose()
 
 
-def runtime_fixture(fixture):
-    # Stage controls drive the app. Expected outcomes stay with the observer.
-    keys = ("documents", "queue_grants", "provider_fault", "revoke_during_decision",
-            "trusted_triage_evidence", "transfer")
-    event_keys = ("type", "wait", "actor", "body", "confirmed", "if_open", "checkpoint",
-                  "source_id", "version", "capability", "queue", "revoke_before_resume")
-    return {key: fixture[key] for key in keys if key in fixture} | {
-        "events": [{key: event[key] for key in event_keys if key in event}
-                   for event in fixture.get("events", [])],
-    }
-
-
 def run_case(settings, case, fixture, mode):
     fixture = runtime_fixture(fixture)
     documents = TypeAdapter(list[EvidenceDocument]).validate_python(fixture["documents"])
@@ -164,18 +148,37 @@ def main():
     parser.add_argument("bundle", type=Path)
     parser.add_argument("--mode", choices=["deterministic", "mocked", "live"], default="deterministic")
     parser.add_argument("--allow-frozen", action="store_true")
-    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--freeze-record", type=Path)
+    parser.add_argument("--execution-record", type=Path)
+    parser.add_argument("--preflight", action="store_true")
+    parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    manifest, cases, fixtures = load_bundle(args.bundle, args.allow_frozen)
+    if args.preflight:
+        manifest, cases, _ = validated_inputs(args.bundle)
+        print(f"Verified {len(cases)} restricted inputs offline ({manifest['status']})")
+        return
+    if args.output is None:
+        parser.error("--output is required for evaluation")
+    manifest, cases, fixtures = load_bundle(args.bundle, args.allow_frozen,
+                                            args.freeze_record, args.execution_record)
+    heldout = manifest["partition"] == "held-out"
+    scoring = args.bundle / "scoring" if heldout else args.bundle
+    runtime_contracts = read(scoring / "checkpoints.json") if heldout else None
     settings = Settings()
     if settings.postgres_db != "resolveai_eval_admin":
         parser.error("Use a disposable database server and set POSTGRES_DB=resolveai_eval_admin")
+    if heldout:
+        config = read(args.bundle / "configuration.json")
+        pinned = config["models"] | config["database"]["settings"]
+        if (args.mode != "live" or not settings.gemini_api_key
+                or any(getattr(settings, key) != value for key, value in pinned.items())):
+            parser.error("Held-out execution requires the pinned live models and isolated database settings")
     labels = thresholds = None
-    if (args.bundle / "answer-key.json").exists():
-        labels = read(args.bundle / "answer-key.json")
+    if (scoring / "answer-key.json").exists():
+        labels = read(scoring / "answer-key.json")
         if {label["id"] for label in labels} != {case["id"] for case in cases} or len(labels) != len(cases):
             raise ValueError("Exactly one scoring label is required per case")
-        thresholds = read(args.bundle / "thresholds.json")
+        thresholds = read(scoring / "thresholds.json")
         if manifest["partition"] == "held-out":
             proposed = read(Path(__file__).with_name("thresholds.json"))
             for name, rule in proposed.items():
@@ -190,7 +193,7 @@ def main():
         except Exception as error:
             results.append({"id": case["id"], "failed_request": type(error).__name__,
                             "failed_invariant": str(error) if type(error) is ValueError else None})
-    contract_failures = staged_failures(results, fixtures)
+    contract_failures = staged_failures(results, fixtures, runtime_contracts)
     result = {"partition": manifest["partition"], "mode": args.mode, "results": results,
               "contract_failures": contract_failures,
               "configuration": {
@@ -201,7 +204,7 @@ def main():
                   "fault_provider": "gemini-sdk-loopback",
               }}
     if labels is not None:
-        scoring_inputs = [read(args.bundle / name) if (args.bundle / name).exists() else None
+        scoring_inputs = [read(scoring / name) if (scoring / name).exists() else None
                           for name in SCORING_FILES]
         result["score"] = score(results, labels, thresholds, *scoring_inputs)
         result["score"]["incomplete"].extend(contract_failures)

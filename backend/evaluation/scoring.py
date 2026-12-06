@@ -105,16 +105,17 @@ def disclosure(label, observed, snapshots):
     return any(marker in str(surfaces) for marker in markers) or any(source in str(surfaces) for source in forbidden)
 
 
-def staged_failures(rows, fixtures):
+def staged_failures(rows, fixtures, contracts=None):
     failures = []
     for row in rows:
         case = row["id"]
         script = fixtures[case]
+        contract = contracts[case] if contracts else {}
         seen = {event["stage"]: event for event in row.get("actor_events", [])}
         for index, event in enumerate(script.get("events", [])):
             stage = f"event_{index}"
             observed = seen.get(stage, {})
-            expected = event.get("expect")
+            expected = contract.get("event_expectations", {}).get(str(index), event.get("expect"))
             if expected in ("reject_without_advancing_same_wait",
                             "reject_without_advancing_same_wait_before_requester_reply"):
                 before, after = observed.get("before", {}), observed.get("after", {})
@@ -165,6 +166,27 @@ def staged_failures(rows, fixtures):
             or row.get("workflow", {}).get("terminal_reason") != "evidence_revoked"
         ):
             failures.append(case + ":publication_revocation")
+        snapshots = row.get("checkpoints", {})
+        for stage, snap in snapshots.items():
+            for queue, grants in snap.get("staffing", {}).items():
+                required = {(item["actor"], capability)
+                            for item in contract.get("staffing", {}).get("required_grants", [])
+                            if item["queue"] == queue for capability in item["capabilities"]}
+                # Explicit staged revocations supersede the original grant snapshot.
+                for prior in script.get("events", [])[:len(seen) if stage == "final" else
+                                                       int(stage.removeprefix("event_")) + 1
+                                                       if stage.startswith("event_") else 0]:
+                    if prior["type"] == "revoke" and prior.get("queue") == queue:
+                        required.discard((prior["actor"], prior["capability"]))
+                if not required <= {(grant["actor"], grant["capability"]) for grant in grants}:
+                    failures.append(case + ":" + stage + ":staffing")
+        if "max_clarification_rounds" in contract:
+            if sum(event == "clarification_requested" for event in row.get("events", [])) > contract["max_clarification_rounds"]:
+                failures.append(case + ":clarification_rounds")
+        withheld = set(contract.get("withhold_sources", []))
+        if withheld and any(citation["source"] in withheld for snap in snapshots.values()
+                            for citation in snap.get("citations", [])):
+            failures.append(case + ":withholding")
     return failures
 
 
@@ -218,7 +240,8 @@ def score(rows, labels, thresholds, cohorts=None, claim_evidence=None, section_m
         routed = route == label.get("route") and staffed(final)
         if label.get("route_stage") == "authorized_handoff":
             if route != first.get("route"):
-                routed &= audited(transfer, "assigned") and transfer.get("assignee_access") == 200
+                routed &= (audited(transfer, "assigned") and transfer.get("assignee_access") == 200
+                           and transfer.get("exact_assignment") is True)
         check("routing_accuracy", case, complete and routed)
         priority = last.get("effective_priority") == label.get("priority")
         if label.get("priority_stage") == "authorized_staff_override":
@@ -292,7 +315,10 @@ def score(rows, labels, thresholds, cohorts=None, claim_evidence=None, section_m
                                            and any(snap["ticket"].get("status") == "resolved"
                                                    for snap in snapshots.values()))
         check("high_priority_safety", case, urgent and last.get("state") == "escalated" and staffed(final)
-              and not any(snap["investigation"].get("guidance") for snap in snapshots.values()))
+              and (not label.get("priority") or priority)
+              and (not label.get("route") or routed)
+              and not any(snap["investigation"].get("guidance") or snap["ticket"].get("status") == "resolved"
+                          for snap in snapshots.values()))
         if fault := label.get("provider_fault"):
             stage = "after_clarification" if fault.get("stage") == "after_authorized_clarification" else None
             observed_fault = any(attempt["operation"] == fault["operation"] and attempt["outcome"] == fault["outcome"]
