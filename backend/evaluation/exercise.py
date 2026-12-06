@@ -214,11 +214,17 @@ def exercise(employee, password, engine, provider, log, case, fixture, settings,
             attempt["stage"] = stage
 
     chunks = []
+    publication_inventory = []
     with engine.connect() as db:
         for row in db.execute(text("""SELECT source_id, version, id FROM evidence_chunks
             WHERE organization_id=:org ORDER BY source_id, version, section_id"""),
                               {"org": fixture_id(SLUG)}).mappings():
             chunks.append(dict(row) | {"chunk_id": row["id"]})
+
+        publication_inventory = [dict(row) for row in db.execute(text("""
+            SELECT source_id, version, current FROM evidence_documents
+            WHERE organization_id=:org ORDER BY source_id, version
+        """), {"org": fixture_id(SLUG)}).mappings()]
 
     snapshots = {}
 
@@ -302,6 +308,7 @@ def exercise(employee, password, engine, provider, log, case, fixture, settings,
             "actor_events": statuses, "provider_calls": wrapped.calls, "gemini_attempts": attempts,
             "retrieval_trace": retrieval, "access": final["access"], "checkpoints": snapshots,
             "provider_revocations": wrapped.revocations, "staff_commands": staff,
+            "publication_inventory": publication_inventory,
             "trusted_triage": staff.get("trusted_triage_evidence"),
             "claim_observations": [row["grounded"] for row in publication.get("claims", [])],
             "citation_checks": [row["valid"] for row in publication.get("citations", [])],

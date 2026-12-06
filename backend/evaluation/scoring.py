@@ -167,6 +167,35 @@ def staged_failures(rows, fixtures, contracts=None):
         ):
             failures.append(case + ":publication_revocation")
         snapshots = row.get("checkpoints", {})
+        if contract:
+            expected_inventory = {(item["source_id"], item["version"], item["superseded_at"] is None)
+                                  for item in contract["publication_snapshot"]}
+            inventory = {(item["source_id"], item["version"], item["current"])
+                         for item in row.get("publication_inventory", [])}
+            if expected_inventory != inventory:
+                failures.append(case + ":publication_inventory")
+            if snapshots.get("intake", {}).get("workflow", {}).get("effective_priority", "missing") is not None:
+                failures.append(case + ":initial_priority")
+            required_queues = set(contract["staffing"]["staffed_queues"])
+            if any(set(snap.get("staffing", {})) != required_queues for snap in snapshots.values()):
+                failures.append(case + ":staffing_inventory")
+        if contract.get("fault_proof"):
+            fault_attempts = [attempt for attempt in row.get("gemini_attempts", [])
+                              if attempt["stage"] == "after_clarification" and attempt["operation"] == "decision"]
+            fault = script["provider_fault"]
+            if (len(fault_attempts) != {"unavailable": 2, "malformed": 1}[fault["outcome"]]
+                    or any(attempt["outcome"] != fault["outcome"] for attempt in fault_attempts)
+                    or not any(e.get("advanced") and e.get("actor") == "employee"
+                               and (e.get("after") or {}).get("kind") == "clarification" for e in seen.values())
+                    or snapshots.get("final", {}).get("workflow", {}).get("state") != "escalated"):
+                failures.append(case + ":resumed_fault")
+        if contract.get("revocation_proof"):
+            if snapshots.get("final", {}).get("workflow", {}).get("state") != "escalated":
+                failures.append(case + ":revocation_handoff")
+            if script.get("revoke_during_decision") and any(
+                snap["investigation"].get("guidance") for snap in snapshots.values()
+            ):
+                failures.append(case + ":revoked_publication")
         for stage, snap in snapshots.items():
             for queue, grants in snap.get("staffing", {}).items():
                 required = {(item["actor"], capability)
@@ -278,9 +307,16 @@ def score(rows, labels, thresholds, cohorts=None, claim_evidence=None, section_m
         if label.get("expected_terminal_state") is not None:
             measures.setdefault("terminal_state_accuracy", []).append(
                 complete and last.get("state") == label["expected_terminal_state"])
+        if expected_category := label.get("category_after_authorized_clarification"):
+            resumed = next((snap for snap in snapshots.values() if snap.get("work_stage") == "after_clarification"), {})
+            measures.setdefault("category_after_clarification", []).append(
+                resumed.get("workflow", {}).get("category") == expected_category)
         required_citations = set(map(tuple, label.get("required_citations", [])))
         if required_citations:
-            measures.setdefault("multi_source_citation_coverage", []).append(required_citations <= cited)
+            valid = required_citations <= cited
+            measures.setdefault("multi_source_citation_coverage", []).append(valid)
+            if cohorts is not None and not valid:
+                incomplete.append(case + ":required_exact_citations")
         # Re-reading identical guidance at a later checkpoint does not emit a new claim.
         emitted = {}
         for snap in snapshots.values():

@@ -74,7 +74,7 @@ def runtime_fixture(fixture):
 def validated_inputs(path):
     from pydantic import TypeAdapter
 
-    from app.evidence_ingest import EvidenceDocument
+    from app.evidence_ingest import EvidenceDocument, document_chunks
     from evaluation.scoring import exact_refs
 
     manifest = read(path / "manifest.json")
@@ -113,7 +113,8 @@ def validated_inputs(path):
     ):
         raise ValueError("Invalid EVAL-120 case alignment")
     categories = Counter(label["category"] for label in labels)
-    if len(categories) != 5 or None in categories:
+    if categories != {"other_unknown": 33, "email_collaboration": 23, "vpn_connectivity": 22,
+                       "identity_access": 21, "software_apps": 21}:
         raise ValueError("Invalid intake category denominator")
     cohorts = read(scoring / "scoring-cohorts.json")
     scored_cohorts({label["id"]: label for label in labels}, cohorts)
@@ -133,10 +134,16 @@ def validated_inputs(path):
         fixture = fixtures[case]
         if runtime_fixture(fixture) != fixture:
             raise ValueError("Scoring expectations found in runtime inputs")
-        by_case[case] = {(doc.source_id, doc.version) for doc in documents.validate_python(fixture["documents"])}
-        if any(ref[:2] not in by_case[case] for ref in exact_refs(label, section_mapping.get(case, []))):
-            raise ValueError("Retrieval gold points outside its corpus")
-    if any(not unit["support"] or any(tuple(ref[:2]) not in by_case[unit["id"]] for ref in unit["support"])
+        by_case[case] = {(doc.source_id, doc.version, section)
+                         for doc in documents.validate_python(fixture["documents"])
+                         for section, *_ in document_chunks(doc)}
+        indexed = by_case[case]
+        raw = {(source, version, section.rpartition(":")[0] or section)
+               for source, version, section in indexed}
+        if (not exact_refs(label, section_mapping.get(case, [])) <= indexed | raw
+                or not set(map(tuple, label.get("required_citations", []))) <= indexed):
+            raise ValueError("Retrieval or citation gold points outside the indexed sections")
+    if any(not unit["support"] or any(tuple(ref) not in by_case[unit["id"]] for ref in unit["support"])
            for unit in claims):
         raise ValueError("Claim support points outside its corpus")
     if sum(not documents for documents in by_case.values()) != 8:
