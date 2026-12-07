@@ -1,16 +1,22 @@
 import { expect, test } from '@playwright/test'
 
-test('employee can read a current cited procedure and confirm its outcome', async ({ page }) => {
+test('employee can answer two distinct questions and confirm current cited guidance', async ({ page }) => {
   test.skip(process.env.DEMO_PHASE3_BROWSER !== 'true', 'Requires the isolated Phase 3 stack with live Gemini.')
-  test.setTimeout(65_000)
+  test.setTimeout(110_000)
   await page.goto('/tickets/new')
   await page.getByLabel('Login', { exact: true }).fill('employee')
   await page.getByLabel('Password', { exact: true }).fill(process.env.DEMO_SEED_PASSWORD!)
   await page.getByRole('button', { name: 'Sign in' }).press('Enter')
   await page.getByLabel('Summary').fill('New development connectivity issue')
-  await page.getByLabel('Description').fill('On terminal wifi, Quartz Tunnel returns QT-714 and the connection stalls.')
+  await page.getByLabel('Description').fill('Quartz Tunnel returns QT-714.')
   await page.getByLabel('Reported impact').selectOption('individual')
   await page.getByRole('button', { name: 'Submit ticket' }).press('Enter')
+  await expect(page.getByText('What do you see, and at which step does the issue occur?')).toBeVisible({ timeout: 25_000 })
+  await page.getByLabel('Message').fill('The connection stalls.')
+  await page.getByRole('button', { name: 'Send clarification' }).press('Enter')
+  await expect(page.getByText('Which network or application mode are you using when this happens?')).toBeVisible({ timeout: 25_000 })
+  await page.getByLabel('Message').fill('I am on terminal wifi.')
+  await page.getByRole('button', { name: 'Send clarification' }).press('Enter')
   await expect(page.getByRole('heading', { name: 'Suggested steps' })).toBeVisible({ timeout: 45_000 })
   const source = page.getByRole('link', { name: /Quartz Tunnel QT-714.*version 1/ })
   const href = await source.getAttribute('href')
@@ -26,7 +32,7 @@ test('employee can read a current cited procedure and confirm its outcome', asyn
   await page.getByLabel('Description').fill('Quartz Tunnel returns QT-714 and the connection stalls on company ethernet.')
   await page.getByLabel('Reported impact').selectOption('individual')
   await page.getByRole('button', { name: 'Submit ticket' }).press('Enter')
-  await expect(page.getByRole('button', { name: 'Send clarification' })).toBeVisible({ timeout: 25_000 })
+  await expect(page.getByText('Support is reviewing the ticket.')).toBeVisible({ timeout: 25_000 })
   await expect(page.getByRole('heading', { name: 'Suggested steps' })).toHaveCount(0)
 })
 

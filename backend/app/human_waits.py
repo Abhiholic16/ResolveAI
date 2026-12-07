@@ -34,12 +34,13 @@ def _event(db, ticket, run, wait, actor, kind, status, correlation):
     return params["event"]
 
 
-def open_wait(db, lease, wait_id, kind="clarification"):
+def open_wait(db, lease, wait_id, kind="clarification", round_number=1):
     ticket = db.execute(text("SELECT * FROM tickets WHERE id = :ticket"), lease.params).mappings().one()
-    params = {**lease.params, "wait": wait_id, "generation": ticket["generation"], "kind": kind}
+    params = lease.params | dict(wait=wait_id, generation=ticket["generation"], kind=kind, round_number=round_number)
     db.execute(text("""
-        INSERT INTO human_waits (id, organization_id, ticket_id, run_id, generation, deadline, kind)
-        VALUES (:wait, :organization, :ticket, :run, :generation, clock_timestamp() + interval '24 hours', :kind)
+        INSERT INTO human_waits (id, organization_id, ticket_id, run_id, generation, deadline, kind, round_number)
+        VALUES (:wait, :organization, :ticket, :run, :generation, clock_timestamp() + interval '24 hours',
+                :kind, :round_number)
     """), params)
     db.execute(text("UPDATE workflow_runs SET state = :state WHERE id = :run"),
                params | {"state": f"waiting_for_{kind}"})

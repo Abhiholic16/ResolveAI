@@ -47,7 +47,7 @@ def checkpoint(employee, engine, path, reads=None):
     with engine.connect() as db:
         workflow = dict(db.execute(text("""
             SELECT r.id AS run_id, r.generation AS run_generation, t.generation AS ticket_generation,
-                   r.state, r.terminal_reason, r.mutations, r.decision_calls,
+                   r.state, r.terminal_reason, r.mutations, r.decision_calls, r.diagnostic_reads, r.active_ms, r.node_visits,
                    t.category, t.effective_priority, q.slug AS route, t.urgent_review,
                    t.row_version AS observed_version,
                    (SELECT w.id FROM human_waits w WHERE w.ticket_id=t.id
@@ -73,7 +73,7 @@ def checkpoint(employee, engine, path, reads=None):
 def wait_state(engine, wait_id):
     with engine.connect() as db:
         return dict(db.execute(text("""
-            SELECT w.id, w.kind, w.deadline, w.outcome, w.confirmed, w.terminal_event_id,
+            SELECT w.id, w.kind, w.round_number, w.deadline, w.outcome, w.confirmed, w.terminal_event_id,
                    clock_timestamp() AS database_time,
                    (SELECT count(*) FROM jobs WHERE kind='continuation'
                       AND event_id=w.terminal_event_id) AS continuations,

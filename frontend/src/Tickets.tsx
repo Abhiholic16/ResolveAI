@@ -242,7 +242,7 @@ type InvestigationData = {
     confidence: { estimate: number | null; kind: 'uncalibrated_estimate' }
     verified_citations: CitationLink[]
     actions: { step_key: string; outcome: string }[]
-    observed_results: { kind: string; outcome: string | null; confirmed: boolean | null }[]
+    observed_results: { kind: string; round_number?: number; outcome: string | null; confirmed: boolean | null }[]
     rationale: string
     missing_information: string[]
     next_steps: string[]
@@ -325,8 +325,9 @@ function Investigation({ session, ticket, staff }: { session: Session; ticket: T
           {result.handoff.actions.length ? <ul>{result.handoff.actions.map(action => <li key={action.step_key}>
             {label(action.step_key)}. {label(action.outcome)}.
           </li>)}</ul> : <p>No investigation steps were recorded.</p>}
-          {result.handoff.observed_results.map(observation => <p key={observation.kind}>
-            {label(observation.kind)}. {observation.confirmed === false ? 'Requester reported the issue continues.' :
+          {result.handoff.observed_results.map(observation => <p key={`${observation.kind}-${observation.round_number ?? 1}`}>
+            {label(observation.kind)}{observation.kind === 'clarification' && observation.round_number
+              ? ` ${observation.round_number}` : ''}. {observation.confirmed === false ? 'Requester reported the issue continues.' :
               observation.confirmed === true ? 'Requester reported success.' : label(observation.outcome ?? 'pending')}.
           </p>)}
           <h3>Verified citations</h3>

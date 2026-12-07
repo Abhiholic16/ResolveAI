@@ -120,7 +120,7 @@ def test_investigation_uses_current_evidence_and_explicit_confirmation(investiga
         counters = db.execute(text("""
             SELECT decision_calls, diagnostic_reads, mutations FROM workflow_runs WHERE id=:run
         """), lease.params).one()
-        assert tuple(counters) == (int(response != "injected"), 0, 0)
+        assert tuple(counters) == (int(response != "injected"), 1 + int(response == "injected"), 0)
 
 
 @pytest.mark.parametrize("committed", [False, True])
@@ -354,3 +354,31 @@ def test_supporting_citation_is_required_through_confirmation(investigation, rev
                 db.execute(text("""
                     UPDATE evidence_documents SET revoked_at=NULL WHERE source_id='mica-render-read-only-reference'
                 """))
+
+
+def test_second_question_recovers_after_lease_loss_and_rejects_old_reply(investigation):
+    from app.worker_investigation import investigate
+
+    http, worker, auth = investigation
+    provider = ReviewedProvider("suggest")
+    path = submit(http, auth, "Quartz Tunnel is having trouble.")
+    url = TICKETS + path
+    work(worker, provider)
+    first = http.get(url).json()["active_wait"]
+    first_reply = {"body": "It shows QT-714.", "audience": "public", "wait_id": first["id"]}
+    assert post(http, path + "/messages", first_reply, auth).json()["advanced_wait"]
+
+    lost = worker.claim("lost-second-question")
+    assert investigate(worker, lost, provider, "gemini-embedding-2", 3) == 3
+    with worker.engine.begin() as db:
+        db.execute(text("UPDATE jobs SET lease_expires_at = clock_timestamp() WHERE id = :job"), lost.params)
+    recovered = work(worker, provider)
+    assert recovered.job == lost.job and recovered.fence > lost.fence
+    second = http.get(url).json()["active_wait"]
+    assert second["id"] != first["id"] and second["question"] != first["question"]
+    assert not post(http, path + "/messages", first_reply | {"body": REPORT}, auth).json()["advanced_wait"]
+    assert http.get(url).json()["active_wait"]["id"] == second["id"]
+    assert not provider.calls
+    with worker.engine.connect() as db:
+        assert db.scalar(text("SELECT diagnostic_reads FROM workflow_runs WHERE id = :run"), lost.params) == 2
+        assert db.scalar(text("SELECT count(*) FROM human_waits WHERE run_id = :run"), lost.params) == 2

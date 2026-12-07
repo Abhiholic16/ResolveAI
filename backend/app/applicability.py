@@ -67,14 +67,29 @@ def tokens(value):
     return " " + " ".join(TOKENS.findall(value.casefold())) + " "
 
 
-def asserted(phrase, reports):
+def fact_prefixes(phrase, reports):
     for report in reports:
         for clause in re.split(r"[.!?;\n]", report):
             normalized = tokens(clause)
             for match in re.finditer(re.escape(tokens(phrase)), normalized):
-                prefix = normalized[:match.start()].split()[-3:]
-                if not UNCERTAIN_WORDS.intersection(prefix):
-                    return True
+                yield normalized[:match.start()].split()[-3:]
+
+
+def asserted(phrase, reports):
+    return any(not UNCERTAIN_WORDS.intersection(prefix) for prefix in fact_prefixes(phrase, reports))
+
+
+def conflicting_reports(policies, reports):
+    if len({code.casefold() for report in reports for code in CODE.findall(report)}) > 1:
+        return True
+    denied = {"no", "not", "never", "without"}
+    for policy in policies:
+        for fact in policy.required:
+            if any(asserted(phrase, reports) for phrase in fact.alternatives) and any(
+                denied.intersection(prefix)
+                for phrase in fact.alternatives for prefix in fact_prefixes(phrase, reports)
+            ):
+                return True
     return False
 
 
@@ -175,9 +190,16 @@ def clarification_question(db, scope, report, default):
         _, question = service_family(reviewed, [report])
         return question or default
     matches = matching_approvals(named, [report])
-    eligible = [match for match in matches if match.policy.risk != "governed"]
-    common = set.intersection(*(set(match.missing) for match in eligible)) if eligible else set()
-    return next((question for kind, question in CLARIFICATION_QUESTIONS.items() if kind in common), default)
+    return next_fact_question(matches, set()) or default
+
+
+def next_fact_question(matches, asked):
+    candidates = [set(match.missing) for match in matches if match.policy.risk != "governed"]
+    if not candidates or any(not missing for missing in candidates):
+        return None
+    supported = set().union(*candidates)
+    return next((question for kind, question in CLARIFICATION_QUESTIONS.items()
+                 if kind in supported and question not in asked), None)
 
 
 def supporting_evidence(db, scope, row):

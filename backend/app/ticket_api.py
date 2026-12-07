@@ -190,8 +190,10 @@ def project(db, row, principal):
     result["allowed_actions"] = actions(row, principal)
     result["active_wait"] = None
     if principal.actor.role == "employee":
-        wait = execute(db, """SELECT w.id, w.deadline, w.kind, r.graph_version FROM human_waits w
-            JOIN workflow_runs r ON r.id = w.run_id
+        wait = execute(db, """SELECT w.id, w.deadline, w.kind, r.graph_version, s.question
+            FROM human_waits w JOIN workflow_runs r ON r.id = w.run_id
+            LEFT JOIN step_executions s ON s.run_id = w.run_id AND s.sequence = w.round_number + 1
+                AND s.outcome = 'clarification' AND w.kind = 'clarification'
             WHERE w.ticket_id = :ticket AND w.generation = :generation AND w.outcome IS NULL""",
                        ticket=row["id"], generation=row["generation"]).mappings().one_or_none()
         if wait:
@@ -199,7 +201,9 @@ def project(db, row, principal):
             if wait["kind"] == "confirmation":
                 question = CONFIRMATION_QUESTION
             elif wait["graph_version"] == "phase3-v1":
-                question = clarification_question(db, requester_scope(row), row["description"], INVESTIGATION_QUESTION)
+                question = wait["question"] or clarification_question(
+                    db, requester_scope(row), row["description"], INVESTIGATION_QUESTION,
+                )
             result["active_wait"] = {key: wait[key] for key in ("id", "deadline", "kind")} | {"question": question}
     if principal.actor.role == "engineer":
         result.update({key: row[key] for key in STAFF})
@@ -389,7 +393,8 @@ def investigation_handoff(db, row, run):
         SELECT step_key, outcome FROM step_executions WHERE run_id = :run ORDER BY sequence
     """, run=run["id"]).mappings().all()
     waits = execute(db, """
-        SELECT kind, outcome, confirmed FROM human_waits WHERE run_id = :run ORDER BY deadline
+        SELECT kind, round_number, outcome, confirmed FROM human_waits WHERE run_id = :run
+        ORDER BY (kind = 'confirmation'), round_number
     """, run=run["id"]).mappings().all()
     reason = run["terminal_reason"]
     missing = ["Verified root cause", "Verified resolution"]
@@ -419,7 +424,11 @@ def investigation_handoff(db, row, run):
             "evidence_missing": "The eligible search did not produce the required approved procedure.",
             "evidence_revoked": "The cited procedure lost eligibility before the outcome could be verified.",
             "model_abstained": "The structured decision did not support the approved procedure.",
-            "conflicting_evidence": "Multiple current approvals apply to the reported conditions.",
+            "conflicting_evidence": "The reported facts or current procedures conflict.",
+            "no_progress": "The latest reply did not narrow down a possible cause.",
+            "clarification_limit": "The investigation reached the five-round limit with facts still missing.",
+            "retrieval_limit": "The investigation exhausted its knowledge lookup budget.",
+            "human_requested": "The requester asked for human support.",
             "governed_action": "The matching procedure requires staff authorization.",
             "confirmation_negative": "The requester reported that the issue persisted after guidance.",
             "confirmation_not_received": "The confirmation deadline passed without a verified outcome.",

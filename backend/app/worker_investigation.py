@@ -1,6 +1,7 @@
 """Provider-backed investigation with knowledge-owned approvals."""
 
 import json
+import re
 from time import monotonic
 from uuid import uuid5
 
@@ -8,11 +9,20 @@ from sqlalchemy import text
 
 from app.ai_provider import ProviderError, SyntheticText
 from app.applicability import (
-    matching_approvals, named_approvals, reviewed_approvals,
-    service_approvals, service_family, supporting_evidence,
+    asserted, conflicting_reports, matching_approvals, named_approvals, next_fact_question,
+    reviewed_approvals, service_approvals, service_family, supporting_evidence, tokens,
 )
 from app.evidence import Citation, EvidenceScope, read_citation, search
 from app.human_waits import _event, open_wait
+
+
+MAX_CLARIFICATIONS = 5
+MAX_KNOWLEDGE_READS = 6
+URGENT_PHRASES = ("critical incident", "p1 outage", "p2 outage", "company-wide outage")
+HUMAN_REQUEST = re.compile(
+    r"\b(?:please (?:escalate|transfer) (?:this|my) (?:ticket|issue)|"
+    r"(?:i want|i need|can i|please let me) (?:speak|talk) to (?:a )?(?:human|person|support engineer))\b", re.I,
+)
 
 
 CATEGORY_ROUTES = {
@@ -58,11 +68,11 @@ def continuation_wait(db, lease):
     """), lease.params).mappings().one()
 
 
-def record_step(db, lease, step, sequence, outcome):
+def record_step(db, lease, step, sequence, outcome, question=None):
     db.execute(text("""
-        INSERT INTO step_executions (run_id, step_key, sequence, outcome, next_node)
-        VALUES (:run, :step, :sequence, :outcome, '__end__')
-    """), lease.params | dict(step=step, sequence=sequence, outcome=outcome))
+        INSERT INTO step_executions (run_id, step_key, sequence, outcome, next_node, question)
+        VALUES (:run, :step, :sequence, :outcome, '__end__', :question)
+    """), lease.params | dict(step=step, sequence=sequence, outcome=outcome, question=question))
     db.execute(text("UPDATE workflow_runs SET node_visits = node_visits + 1 WHERE id = :run"), lease.params)
 
 
@@ -83,14 +93,54 @@ def clarification_reply(db, ticket, wait_id):
     return reply
 
 def investigation_reports(db, ticket, run_id):
-    wait_id = db.scalar(text("""
+    wait_ids = db.scalars(text("""
         SELECT id FROM human_waits WHERE run_id = :run AND kind = 'clarification'
-            AND outcome = 'reply' ORDER BY deadline DESC LIMIT 1
-    """), {"run": run_id})
-    if wait_id is None:
-        return [ticket["description"]]
-    reply = clarification_reply(db, ticket, wait_id)
-    return [ticket["description"], reply] if reply else []
+            AND outcome = 'reply' ORDER BY round_number
+    """), {"run": run_id}).all()
+    replies = [clarification_reply(db, ticket, wait_id) for wait_id in wait_ids]
+    return [ticket["description"], *replies] if all(replies) else []
+
+
+def investigation_step(sequence):
+    if sequence == 2:
+        return "investigate"
+    return "investigate_reply" if sequence == 3 else f"investigate_reply_{sequence}"
+
+
+def urgent_report(ticket, reports):
+    return (ticket["reported_impact"] != "individual" or ticket["urgent_review"]
+            or ticket["effective_priority"] in {"p1", "p2"}
+            or any(asserted(phrase, reports) for phrase in URGENT_PHRASES))
+
+
+def plan_investigation(reviewed, reports, asked):
+    """Use current approved candidates to choose at most one new question."""
+    visible = named_approvals(reviewed, reports)
+    services = {tokens(policy.service[0]) for _, policy in visible}
+    if len(services) > 1 or conflicting_reports((policy for _, policy in visible), reports):
+        return None, None, "conflicting_evidence"
+    matches = matching_approvals(visible, reports)
+    applicable = [match for match in matches if not match.missing]
+    if len(applicable) > 1:
+        return None, None, "conflicting_evidence"
+    family, family_question = service_family(reviewed, reports) if not visible else (None, None)
+    categories = {CATEGORY_ROUTES[row.category][0] for row, _ in visible}
+    category = next(iter(categories)) if len(categories) == 1 else None
+    if family:
+        category = CATEGORY_ROUTES[family][0]
+    if applicable:
+        return category, None, "governed_action" if applicable[0].policy.risk == "governed" else None
+    if len(reports) > 1:
+        previous = named_approvals(reviewed, reports[:-1])
+        before = [(match.row.id, match.missing) for match in matching_approvals(previous, reports[:-1])]
+        after = [(match.row.id, match.missing) for match in matches]
+        # Compare each snapshot against the same current KB version.
+        if dict(before) == dict(after):
+            return category, None, "no_progress"
+    question = family_question or next_fact_question(matches, asked)
+    if not question or question in asked:
+        return category, None, "report_unverified"
+    return category, question, None
 
 
 def reserve_investigation(store, lease, sequence):
@@ -98,44 +148,61 @@ def reserve_investigation(store, lease, sequence):
         ticket = current_ticket(db, lease)
         if store.watermark(db, lease) == sequence:
             return ticket, "committed"
-        reports = [ticket["description"]]
-        if sequence == 2:
-            reviewed = list(reviewed_approvals(db, requester_scope(ticket)))
-            visible = named_approvals(reviewed, reports)
-            family, _ = service_family(reviewed, reports) if not visible else (None, None)
-            categories = {CATEGORY_ROUTES[row.category][0] for row, _ in visible}
-            if family:
-                categories.add(CATEGORY_ROUTES[family][0])
-            if len(categories) == 1:
-                db.execute(text("UPDATE tickets SET category = coalesce(category, :category) WHERE id = :ticket"),
-                           lease.params | {"category": next(iter(categories))})
-            if ticket["reported_impact"] == "individual":
-                approvals = [match for match in matching_approvals(visible, reports)
-                             if match.policy.risk != "governed"]
-                missing = (set.intersection(*(set(match.missing) for match in approvals))
-                           if approvals else set())
-                if len(categories) == 1 and (family or missing):
-                    record_step(db, lease, "investigate", sequence, "clarification")
+        if attempt_for(db, lease.run):
+            return ticket, "interrupted"
+        if lease.kind == "continuation" and continuation_wait(db, lease)["outcome"] == "timeout":
+            record_step(db, lease, investigation_step(sequence), sequence, "manual_handoff")
+            return ticket, "committed"
+
+        reports = investigation_reports(db, ticket, lease.run)
+        reason = None
+        if urgent_report(ticket, reports):
+            reason = "impact_unverified"
+            db.execute(text("UPDATE tickets SET urgent_review = true WHERE id = :ticket AND NOT urgent_review"),
+                       lease.params)
+        elif any(HUMAN_REQUEST.search(report) for report in reports):
+            reason = "human_requested"
+        elif not reports:
+            reason = "report_unverified"
+        else:
+            read_number = db.scalar(text("""
+                UPDATE workflow_runs SET diagnostic_reads = diagnostic_reads + 1
+                WHERE id = :run AND diagnostic_reads < :limit RETURNING diagnostic_reads
+            """), lease.params | {"limit": MAX_KNOWLEDGE_READS})
+            if read_number is None:
+                reason = "retrieval_limit"
+            else:
+                reviewed = list(reviewed_approvals(db, requester_scope(ticket)))
+                asked = set(db.scalars(text("""
+                    SELECT question FROM step_executions WHERE run_id = :run AND question IS NOT NULL
+                """), lease.params))
+                if sequence > 2 and not asked:
+                    # A pre-upgrade first wait has no persisted question.
+                    _, question, _ = plan_investigation(reviewed, reports[:1], set())
+                    asked.add(question)
+                category, question, reason = plan_investigation(reviewed, reports, asked)
+                if sequence == 2 and category:
+                    db.execute(text("UPDATE tickets SET category = coalesce(category, :category) WHERE id = :ticket"),
+                               lease.params | {"category": category})
+                if question and sequence <= MAX_CLARIFICATIONS + 1:
+                    record_step(db, lease, investigation_step(sequence), sequence, "clarification", question)
                     return ticket, "committed"
-        if sequence == 3:
-            wait = continuation_wait(db, lease)
-            reply = clarification_reply(db, ticket, wait["id"])
-            reports = [*reports, reply] if reply else []
-        ticket = dict(ticket, reports=reports)
-        inserted = db.scalar(text("""
-            INSERT INTO investigation_attempts (run_id, fence) VALUES (:run, :fence)
-            ON CONFLICT (run_id) DO NOTHING RETURNING run_id
-        """), lease.params)
-        return ticket, "reserved" if inserted else "interrupted"
+                if question:
+                    reason = "clarification_limit"
+
+        ticket = dict(ticket, reports=reports, stop_reason=reason)
+        db.execute(text("INSERT INTO investigation_attempts (run_id, fence) VALUES (:run, :fence)"), lease.params)
+        return ticket, "reserved"
 
 
 def approved_candidate(store, lease, ticket, provider, embedding_model):
-    if ticket["reported_impact"] != "individual":
-        return None, "impact_unverified", None
+    if ticket["stop_reason"]:
+        return None, ticket["stop_reason"], None
     scope = requester_scope(ticket)
     with store.fenced(lease, lock_policy=True) as db:
         visible = list(service_approvals(db, scope, ticket["reports"]))
-        if len({row.category for row, _ in visible}) > 1:
+        if (len({tokens(policy.service[0]) for _, policy in visible}) > 1
+                or conflicting_reports((policy for _, policy in visible), ticket["reports"])):
             return None, "conflicting_evidence", None
         matches = matching_approvals(visible, ticket["reports"])
     applicable = [match for match in matches if not match.missing]
@@ -190,7 +257,8 @@ def approved_candidate(store, lease, ticket, provider, embedding_model):
 
 def approval_still_current(db, scope, citation, reports):
     visible = list(service_approvals(db, scope, reports))
-    if len({row.category for row, _ in visible}) > 1:
+    if (len({tokens(policy.service[0]) for _, policy in visible}) > 1
+            or conflicting_reports((policy for _, policy in visible), reports)):
         return False
     matches = [match for match in matching_approvals(visible, reports) if not match.missing]
     return (len(matches) == 1 and matches[0].row.id == citation.chunk_id
@@ -216,7 +284,7 @@ def investigate(store, lease, provider, embedding_model, sequence):
         """), lease.params | dict(outcome=outcome, reason=reason, confidence=confidence, source=citation.source_id if citation else None,
                                   version=citation.version if citation else None,
                                   chunk=citation.chunk_id if citation else None))
-        record_step(db, lease, "investigate" if sequence == 2 else "investigate_reply", sequence, outcome)
+        record_step(db, lease, investigation_step(sequence), sequence, outcome)
     return sequence
 
 
@@ -248,7 +316,7 @@ def route(db, lease, evidence):
             ORDER BY (q.slug = :preferred) DESC LIMIT 1
         )), category = coalesce(category, :category),
             urgent_review = CASE WHEN routing_policy_version IS NULL
-                THEN reported_impact IN ('broad', 'team') ELSE urgent_review END,
+                THEN urgent_review OR reported_impact IN ('broad', 'team') ELSE urgent_review END,
             routing_policy_version = coalesce(routing_policy_version, '1.3')
         WHERE id = :ticket
     """), lease.params | {"category": category, "preferred": preferred})
@@ -265,19 +333,21 @@ def finish_investigation(db, lease, error):
         return "cancelled", "manual_disposition"
     attempt = attempt_for(db, lease.run)
     if error is None:
-        latest = db.scalar(text("""
-            SELECT outcome FROM step_executions WHERE run_id = :run ORDER BY sequence DESC LIMIT 1
-        """), lease.params)
+        latest = db.execute(text("""
+            SELECT sequence, outcome FROM step_executions WHERE run_id = :run ORDER BY sequence DESC LIMIT 1
+        """), lease.params).one()
         eligible = read_guidance(db, ticket, attempt)
-        if latest == "clarification":
+        if latest.outcome == "clarification":
             route(db, lease, None)
-            open_wait(db, lease, uuid5(lease.run, "clarification"))
+            round_number = latest.sequence - 1
+            name = "clarification" if round_number == 1 else f"clarification:{round_number}"
+            open_wait(db, lease, uuid5(lease.run, name), round_number=round_number)
             return "waiting_for_clarification", None
-        if latest == "guidance" and eligible:
+        if latest.outcome == "guidance" and eligible:
             route(db, lease, eligible)
             open_wait(db, lease, uuid5(lease.run, "confirmation"), kind="confirmation")
             return "waiting_for_confirmation", None
-        if latest == "confirmed" and eligible:
+        if latest.outcome == "confirmed" and eligible:
             wait = continuation_wait(db, lease)
             if wait["confirmed"] is True:
                 event = _event(db, ticket, lease.run, wait["id"], ticket["requester_id"], "resolve", "resolved", None)

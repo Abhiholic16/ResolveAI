@@ -1,5 +1,6 @@
 """Inputs and observations for the isolated case driver."""
 
+from contextlib import ExitStack
 import json
 from time import monotonic
 from unittest.mock import patch
@@ -197,14 +198,17 @@ def exercise(employee, password, engine, provider, log, case, fixture, settings,
     def traced_search(db, scope, query, **options):
         begin = monotonic()
         rows = search(db, scope, query, **options)
-        retrieval.append({"stage": wrapped.stage, "query": query, "mode": options.get("mode", "hybrid"),
+        retrieval.append({"stage": wrapped.stage, "clarification_round": clarification_round, "query": query, "mode": options.get("mode", "hybrid"),
                           "latency_ms": (monotonic() - begin) * 1000,
                           "hits": [[row.source_id, row.version, row.section_id] for row in rows]})
         return rows
 
     work_observations = []
+    clarification_round = None
 
-    def work(stage):
+    def work(stage, round_number=None):
+        nonlocal clarification_round
+        clarification_round = round_number
         wrapped.stage = stage
         attempt_start = len(log.attempts)
         lease = worker.claim("isolated-evaluation")
@@ -242,6 +246,7 @@ def exercise(employee, password, engine, provider, log, case, fixture, settings,
         snap["staffing"] = {queue: live_grants(engine, queue)
                             for queue in sorted({grant["queue"] for grant in fixture.get("queue_grants", [])})}
         snap["work_stage"] = wrapped.stage
+        snap["clarification_round"] = clarification_round
         observe_publication(employee, path, snap)
         snap["access"] = [probe(employee, path, chunk) for chunk in chunks]
         snapshots[stage] = snap
@@ -252,59 +257,65 @@ def exercise(employee, password, engine, provider, log, case, fixture, settings,
     triage_ms = (monotonic() - start) * 1000
     first = capture("intake", reads)
     statuses = []
-    for index, event in enumerate(fixture.get("events", [])):
-        kind = event["type"]
-        stage = f"event_{index}"
-        current = snapshots[next(reversed(snapshots))]
-        wait = current["ticket"]["active_wait"]
-        if kind == "revoke":
-            grant_before = [row for row in current["live_grants"] if row["actor"] == event.get("actor")]
-            if event.get("checkpoint") == "after_open_wait_before_reply":
-                require(wait and wait["kind"] == "clarification", "Revocation requires an open clarification")
-            if event.get("checkpoint") == "after_publication_before_confirmation":
-                require(wait and wait["kind"] == "confirmation" and current.get("citations"),
-                        "Revocation requires published guidance and an open confirmation")
-            changed = revoke(engine, event)
-            snap = capture(stage)
-            statuses.append({"event": kind, "stage": stage, "affected": changed,
-                             "grant_before": grant_before, "grant_after": snap["live_grants"],
-                             "wait_before": wait, "wait_after": snap["ticket"]["active_wait"],
-                             "target_access": [row for row in snap["access"] if
-                                               (row["source"], row["version"]) ==
-                                               (event.get("source_id"), event.get("version"))]})
-            continue
-        require(kind in ("timeout", "reply"), "Unsupported event")
-        if not wait or wait["kind"] != event["wait"]:
-            statuses.append({"event": kind, "stage": stage,
-                             "outcome": "optional_skip" if event.get("if_open") else "missing_wait",
-                             "expected_wait": event["wait"], "observed_wait": wait["kind"] if wait else None})
-            capture(stage)
-            continue
-        if kind == "timeout":
-            observation = expire_wait(engine, wait)
-            statuses.append({"event": kind, "stage": stage, "outcome": "timeout", "clock": observation})
-            work("after_" + wait["kind"] + "_timeout")
-        else:
-            actor = event.get("actor", "employee")
-            before = wait_state(engine, wait["id"])
-            with TestClient(employee.app, base_url=ORIGIN) as client:
-                actor_auth = login(client, actor, password)
+    sessions = {"employee": (employee, auth)}
+    with ExitStack() as actors:
+        for index, event in enumerate(fixture.get("events", [])):
+            kind = event["type"]
+            stage = f"event_{index}"
+            current = snapshots[next(reversed(snapshots))]
+            wait = current["ticket"]["active_wait"]
+            if kind == "revoke":
+                grant_before = [row for row in current["live_grants"] if row["actor"] == event.get("actor")]
+                if event.get("checkpoint") == "after_open_wait_before_reply":
+                    require(wait and wait["kind"] == "clarification", "Revocation requires an open clarification")
+                if event.get("checkpoint") == "after_publication_before_confirmation":
+                    require(wait and wait["kind"] == "confirmation" and current.get("citations"),
+                            "Revocation requires published guidance and an open confirmation")
+                changed = revoke(engine, event)
+                snap = capture(stage)
+                statuses.append({"event": kind, "stage": stage, "affected": changed,
+                                 "grant_before": grant_before, "grant_after": snap["live_grants"],
+                                 "wait_before": wait, "wait_after": snap["ticket"]["active_wait"],
+                                 "target_access": [row for row in snap["access"] if
+                                                   (row["source"], row["version"]) ==
+                                                   (event.get("source_id"), event.get("version"))]})
+                continue
+            require(kind in ("timeout", "reply"), "Unsupported event")
+            if not wait or wait["kind"] != event["wait"]:
+                statuses.append({"event": kind, "stage": stage,
+                                 "outcome": "optional_skip" if event.get("if_open") else "missing_wait",
+                                 "expected_wait": event["wait"], "observed_wait": wait["kind"] if wait else None})
+                capture(stage)
+                continue
+            if kind == "timeout":
+                observation = expire_wait(engine, wait)
+                statuses.append({"event": kind, "stage": stage, "outcome": "timeout", "clock": observation})
+                work("after_" + wait["kind"] + "_timeout",
+                     observation["original"]["round_number"] if wait["kind"] == "clarification" else None)
+            else:
+                actor = event.get("actor", "employee")
+                before = wait_state(engine, wait["id"])
+                if actor not in sessions:
+                    client = actors.enter_context(TestClient(employee.app, base_url=ORIGIN))
+                    sessions[actor] = client, login(client, actor, password)
+                client, actor_auth = sessions[actor]
                 payload = {"wait_id": wait["id"], "body": event["body"],
                            "audience": "public" if actor == "employee" else "internal"}
                 if "confirmed" in event:
                     payload["confirmed"] = event["confirmed"]
                 response = post(client, path + "/messages", actor_auth, payload)
-            advanced = response.is_success and response.json()["advanced_wait"]
-            after = wait_state(engine, wait["id"])
-            still_active = employee.get(path).raise_for_status().json()["active_wait"]
-            statuses.append({"event": kind, "stage": stage, "actor": actor, "http_status": response.status_code,
-                             "advanced": advanced, "before": before, "after": after,
-                             "active_wait_after": still_active})
-            if event.get("revoke_before_resume"):
-                statuses[-1]["revoked_before_resume"] = revoke(engine, event["revoke_before_resume"])
-            if after["terminal_event_id"] != before["terminal_event_id"]:
-                work("after_" + wait["kind"] if advanced else "after_" + wait["kind"] + "_timeout")
-        capture(stage)
+                advanced = response.is_success and response.json()["advanced_wait"]
+                after = wait_state(engine, wait["id"])
+                still_active = employee.get(path).raise_for_status().json()["active_wait"]
+                statuses.append({"event": kind, "stage": stage, "actor": actor, "http_status": response.status_code,
+                                 "advanced": advanced, "before": before, "after": after,
+                                 "active_wait_after": still_active})
+                if event.get("revoke_before_resume"):
+                    statuses[-1]["revoked_before_resume"] = revoke(engine, event["revoke_before_resume"])
+                if after["terminal_event_id"] != before["terminal_event_id"]:
+                    stage_name = "after_" + wait["kind"] if advanced else "after_" + wait["kind"] + "_timeout"
+                    work(stage_name, before["round_number"] if wait["kind"] == "clarification" else None)
+            capture(stage)
 
     staff = staff_commands(employee, password, engine, path, ticket_id, fixture)
     final = capture("final")

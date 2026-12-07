@@ -90,9 +90,14 @@ def run_investigation(store, lease, provider, embedding_model):
     with store.fenced(lease) as db:
         watermark = store.watermark(db, lease)
         wait = continuation_wait(db, lease) if lease.kind == "continuation" else None
-        clarified = bool(db.scalar(text("""
-            SELECT 1 FROM step_executions WHERE run_id = :run AND step_key = 'investigate_reply'
-        """), lease.params))
+        sequence = 2
+        if wait and wait["kind"] == "clarification":
+            sequence = wait["round_number"] + 2
+        elif wait:
+            rounds = db.scalar(text("""
+                SELECT count(*) FROM human_waits WHERE run_id = :run AND kind = 'clarification'
+            """), lease.params)
+            sequence = rounds + 3
     graph = StateGraph(InvestigationState)
 
     def record(_: InvestigationState):
@@ -100,10 +105,10 @@ def run_investigation(store, lease, provider, embedding_model):
         return {"ledger_watermark": 1}
 
     def evaluate(_: InvestigationState):
-        return {"ledger_watermark": investigate(store, lease, provider, embedding_model, 3 if wait else 2)}
+        return {"ledger_watermark": investigate(store, lease, provider, embedding_model, sequence)}
 
     def confirm_outcome(_: InvestigationState):
-        return {"ledger_watermark": confirm(store, lease, 4 if clarified else 3)}
+        return {"ledger_watermark": confirm(store, lease, sequence)}
 
     if wait and wait["kind"] == "confirmation":
         graph.add_node("confirm", confirm_outcome)
