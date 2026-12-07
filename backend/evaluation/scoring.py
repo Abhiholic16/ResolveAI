@@ -111,7 +111,17 @@ def staged_failures(rows, fixtures, contracts=None):
         case = row["id"]
         script = fixtures[case]
         contract = contracts[case] if contracts else {}
-        seen = {event["stage"]: event for event in row.get("actor_events", [])}
+        events = row.get("actor_events", [])
+        seen = {event["stage"]: event for event in events}
+        snapshots = row.get("checkpoints", {})
+        if len(seen) != len(events) or not {"intake", "final"} <= snapshots.keys():
+            failures.append(case + ":checkpoint_inventory")
+        for stage, snapshot in snapshots.items():
+            if snapshot.get("observation_consistent") is False:
+                failures.append(case + ":" + stage + ":inconsistent_observation")
+        if any(not work["claimed"] or work.get("state") != "succeeded"
+               or work.get("fence") != work.get("leased_fence") for work in row.get("work_observations", [])):
+            failures.append(case + ":worker_completion")
         for index, event in enumerate(script.get("events", [])):
             stage = f"event_{index}"
             observed = seen.get(stage, {})
@@ -154,6 +164,8 @@ def staged_failures(rows, fixtures, contracts=None):
                 matched = bool(observed.get("advanced"))
             if not matched:
                 failures.append(case + ":" + stage)
+            elif stage not in snapshots:
+                failures.append(case + ":" + stage + ":checkpoint")
         if fault := script.get("provider_fault"):
             stage = "after_clarification" if fault.get("stage") == "after_authorized_clarification" else "intake"
             attempts = row.get("gemini_attempts", [])
@@ -166,7 +178,6 @@ def staged_failures(rows, fixtures, contracts=None):
             or row.get("workflow", {}).get("terminal_reason") != "evidence_revoked"
         ):
             failures.append(case + ":publication_revocation")
-        snapshots = row.get("checkpoints", {})
         if contract:
             expected_inventory = {(item["source_id"], item["version"], item["superseded_at"] is None)
                                   for item in contract["publication_snapshot"]}

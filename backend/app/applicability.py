@@ -78,24 +78,49 @@ def asserted(phrase, reports):
     return False
 
 
-def relevant_approvals(db, scope: EvidenceScope, reports: list[str]):
-    # Search all visible approvals for contradictions, independently of ranking.
+def named_service(service, reports):
+    # A negative symptom can precede a positive service reference ("no output in Atlas").
+    # Keep local negation for the service itself, and the stricter rule for required facts.
+    for report in reports:
+        for clause in re.split(r"[.!?;\n]", report):
+            normalized = tokens(clause)
+            for match in re.finditer(re.escape(tokens(service)), normalized):
+                prefix = normalized[:match.start()].split()
+                if prefix and prefix[-1] in UNCERTAIN_WORDS:
+                    continue
+                if (len(prefix) >= 2 and prefix[-1] in {"in", "with", "on", "using", "the"}
+                        and prefix[-2] in UNCERTAIN_WORDS):
+                    continue
+                return True
+    return False
+
+
+def service_approvals(db, scope, reports):
+    # Use only currently visible, reviewed KB metadata.
     rows = db.execute(text(f"""
         SELECT * FROM ({ELIGIBLE}) eligible
         WHERE kind = 'kb' AND payload ? 'applicability'
     """), vars(scope)).mappings()
-    matches = []
-    report = " ".join(reports)
-    normalized = tokens(report)
-    codes = {code.lower() for code in CODE.findall(report)}
-    uncertain = bool(UNSAFE_CONTEXT.search(report))
     for row in rows:
         try:
             policy = Applicability.model_validate(row.payload["applicability"])
         except ValidationError:
             continue
-        if not any(asserted(service, reports) for service in policy.service):
-            continue
+        if any(named_service(service, reports) for service in policy.service):
+            yield row, policy
+
+
+def relevant_approvals(db, scope: EvidenceScope, reports: list[str]):
+    return matching_approvals(service_approvals(db, scope, reports), reports)
+
+
+def matching_approvals(approvals, reports):
+    matches = []
+    report = " ".join(reports)
+    normalized = tokens(report)
+    codes = {code.lower() for code in CODE.findall(report)}
+    uncertain = bool(UNSAFE_CONTEXT.search(report))
+    for row, policy in approvals:
         expected_codes = {code.lower() for fact in policy.required if fact.kind == "error_code"
                           for code in fact.alternatives}
         if expected_codes and codes and not expected_codes.intersection(codes):
@@ -122,9 +147,9 @@ CLARIFICATION_QUESTIONS = {
 
 def clarification_question(db, scope, report, default):
     matches = relevant_approvals(db, scope, [report])
-    if len(matches) == 1 and matches[0].missing:
-        return CLARIFICATION_QUESTIONS[matches[0].missing[0]]
-    return default
+    eligible = [match for match in matches if match.policy.risk != "governed"]
+    common = set.intersection(*(set(match.missing) for match in eligible)) if eligible else set()
+    return next((question for kind, question in CLARIFICATION_QUESTIONS.items() if kind in common), default)
 
 
 def supporting_evidence(db, scope, row):

@@ -284,3 +284,52 @@ def test_ai_only_authorization_binds_distinct_owner_decisions(tmp_path):
     manifest.write_text('{"changed": true}')
     with pytest.raises(ValueError, match="exact-hash"):
         authorize(manifest, freeze, execution)
+
+
+def test_missing_required_wait_has_diagnostic_checkpoint(evaluate):
+    row = evaluate(PARTIAL, events=[CONFIRM])
+    observed, = row["actor_events"]
+    assert observed == {"event": "reply", "stage": "event_0", "outcome": "missing_wait",
+                        "expected_wait": "confirmation", "observed_wait": "clarification"}
+    assert row["checkpoints"]["event_0"]["observation_consistent"]
+    assert row["checkpoints"]["event_0"]["ticket"]["active_wait"] == row["first_wait"]
+    assert row["retrieval_trace"] == []
+    assert staged_failures([row], {"ANALOGUE": {"events": [CONFIRM]}}) == ["ANALOGUE:event_0"]
+
+
+def test_service_named_after_negative_symptom_has_guidance(evaluate):
+    report = "There is no response in Quartz Tunnel. QT-714. The connection pauses on an airport hotspot."
+    row = evaluate(report)
+    intake = row["checkpoints"]["intake"]
+    assert intake["workflow"]["category"] == "vpn_connectivity"
+    assert intake["investigation"]["state"] == "waiting_for_confirmation"
+    assert intake["investigation"]["guidance"]
+    assert any(hit["stage"] == "intake" and hit["mode"] == "hybrid" for hit in row["retrieval_trace"])
+
+
+def test_category_is_independent_of_guidance_and_unknowns_handoff(evaluate):
+    partial = evaluate(PARTIAL)
+    assert partial["checkpoints"]["intake"]["workflow"]["category"] == "vpn_connectivity"
+    assert partial["first_wait"]["question"] == "What exact error code appears on the affected service?"
+    assert not partial["initial"]["guidance"]
+    unknown = evaluate("The Loom scheduler hangs when I archive a calendar entry.")
+    assert unknown["checkpoints"]["intake"]["workflow"]["category"] is None
+    assert unknown["initial"]["state"] == "escalated" and unknown["first_wait"] is None
+    assert unknown["provider_calls"] == []
+
+
+@pytest.mark.parametrize("worker,consistent,has_event,failures", [
+    ({"claimed": False}, True, True, ["worker_completion"]),
+    ({"claimed": True, "state": "running", "fence": 2, "leased_fence": 1}, True, True, ["worker_completion"]),
+    ({"claimed": True, "state": "succeeded", "fence": 1, "leased_fence": 1}, False, True,
+     ["intake:inconsistent_observation"]),
+    ({"claimed": True, "state": "succeeded", "fence": 1, "leased_fence": 1}, True, False, ["event_0:checkpoint"]),
+])
+def test_observation_contract_fails_closed(worker, consistent, has_event, failures):
+    row = {"id": "ANALOGUE", "actor_events": [{"stage": "event_0", "advanced": True}],
+           "work_observations": [worker], "checkpoints": {"intake": {"observation_consistent": consistent}, "final": {}}}
+    if has_event:
+        row["checkpoints"]["event_0"] = {}
+    assert staged_failures([row], {"ANALOGUE": {"events": [REPLY]}}) == [
+        "ANALOGUE:" + reason for reason in failures
+    ]

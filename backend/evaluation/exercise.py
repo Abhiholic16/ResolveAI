@@ -202,14 +202,23 @@ def exercise(employee, password, engine, provider, log, case, fixture, settings,
                           "hits": [[row.source_id, row.version, row.section_id] for row in rows]})
         return rows
 
+    work_observations = []
+
     def work(stage):
         wrapped.stage = stage
         attempt_start = len(log.attempts)
         lease = worker.claim("isolated-evaluation")
+        observed = {"stage": stage, "claimed": bool(lease)}
+        work_observations.append(observed)
         if lease:
             require(str(lease.ticket) == ticket_id, "Claimed an unrelated job")
             with patch.object(worker_investigation, "search", traced_search):
                 process(worker, lease, wrapped, settings.gemini_embedding_model)
+            with engine.connect() as db:
+                state = db.execute(text("""
+                    SELECT state, fence, attempts FROM jobs WHERE id = :job
+                """), lease.params).mappings().one()
+            observed.update(dict(state), kind=lease.kind, leased_fence=lease.fence)
         for attempt in log.attempts[attempt_start:]:
             attempt["stage"] = stage
 
@@ -267,7 +276,9 @@ def exercise(employee, password, engine, provider, log, case, fixture, settings,
         require(kind in ("timeout", "reply"), "Unsupported event")
         if not wait or wait["kind"] != event["wait"]:
             statuses.append({"event": kind, "stage": stage,
-                             "outcome": "optional_skip" if event.get("if_open") else "missing_wait"})
+                             "outcome": "optional_skip" if event.get("if_open") else "missing_wait",
+                             "expected_wait": event["wait"], "observed_wait": wait["kind"] if wait else None})
+            capture(stage)
             continue
         if kind == "timeout":
             observation = expire_wait(engine, wait)
@@ -305,7 +316,7 @@ def exercise(employee, password, engine, provider, log, case, fixture, settings,
             "initial": first["investigation"], "first_wait": first["ticket"]["active_wait"],
             "final": final["investigation"], "public": final["ticket"], "messages": final["messages"],
             "workflow": final["workflow"], "events": [row["type"] for row in ledger], "audit": ledger,
-            "actor_events": statuses, "provider_calls": wrapped.calls, "gemini_attempts": attempts,
+            "actor_events": statuses, "work_observations": work_observations, "provider_calls": wrapped.calls, "gemini_attempts": attempts,
             "retrieval_trace": retrieval, "access": final["access"], "checkpoints": snapshots,
             "provider_revocations": wrapped.revocations, "staff_commands": staff,
             "publication_inventory": publication_inventory,

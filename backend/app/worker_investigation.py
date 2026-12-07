@@ -7,7 +7,7 @@ from uuid import uuid5
 from sqlalchemy import text
 
 from app.ai_provider import ProviderError, SyntheticText
-from app.applicability import relevant_approvals, supporting_evidence
+from app.applicability import matching_approvals, service_approvals, supporting_evidence
 from app.evidence import Citation, EvidenceScope, read_citation, search
 from app.human_waits import _event, open_wait
 
@@ -96,11 +96,20 @@ def reserve_investigation(store, lease, sequence):
         if store.watermark(db, lease) == sequence:
             return ticket, "committed"
         reports = [ticket["description"]]
-        if sequence == 2 and ticket["reported_impact"] == "individual":
-            approvals = relevant_approvals(db, requester_scope(ticket), reports)
-            if not approvals or all(match.missing for match in approvals):
-                record_step(db, lease, "investigate", sequence, "clarification")
-                return ticket, "committed"
+        if sequence == 2:
+            visible = list(service_approvals(db, requester_scope(ticket), reports))
+            categories = {CATEGORY_ROUTES[row.category][0] for row, _ in visible}
+            if len(categories) == 1:
+                db.execute(text("UPDATE tickets SET category = coalesce(category, :category) WHERE id = :ticket"),
+                           lease.params | {"category": next(iter(categories))})
+            if ticket["reported_impact"] == "individual":
+                approvals = [match for match in matching_approvals(visible, reports)
+                             if match.policy.risk != "governed"]
+                if len(categories) == 1 and approvals and all(match.missing for match in approvals):
+                    missing = set.intersection(*(set(match.missing) for match in approvals))
+                    if missing:
+                        record_step(db, lease, "investigate", sequence, "clarification")
+                        return ticket, "committed"
         if sequence == 3:
             wait = continuation_wait(db, lease)
             reply = clarification_reply(db, ticket, wait["id"])
@@ -118,7 +127,10 @@ def approved_candidate(store, lease, ticket, provider, embedding_model):
         return None, "impact_unverified", None
     scope = requester_scope(ticket)
     with store.fenced(lease, lock_policy=True) as db:
-        matches = relevant_approvals(db, scope, ticket["reports"])
+        visible = list(service_approvals(db, scope, ticket["reports"]))
+        if len({row.category for row, _ in visible}) > 1:
+            return None, "conflicting_evidence", None
+        matches = matching_approvals(visible, ticket["reports"])
     applicable = [match for match in matches if not match.missing]
     if len(applicable) > 1:
         return None, "conflicting_evidence", None
@@ -170,7 +182,10 @@ def approved_candidate(store, lease, ticket, provider, embedding_model):
 
 
 def approval_still_current(db, scope, citation, reports):
-    matches = [match for match in relevant_approvals(db, scope, reports) if not match.missing]
+    visible = list(service_approvals(db, scope, reports))
+    if len({row.category for row, _ in visible}) > 1:
+        return False
+    matches = [match for match in matching_approvals(visible, reports) if not match.missing]
     return (len(matches) == 1 and matches[0].row.id == citation.chunk_id
             and supporting_evidence(db, scope, matches[0].row) is not None)
 

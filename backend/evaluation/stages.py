@@ -48,16 +48,23 @@ def checkpoint(employee, engine, path, reads=None):
         workflow = dict(db.execute(text("""
             SELECT r.id AS run_id, r.generation AS run_generation, t.generation AS ticket_generation,
                    r.state, r.terminal_reason, r.mutations, r.decision_calls,
-                   t.category, t.effective_priority, q.slug AS route, t.urgent_review
+                   t.category, t.effective_priority, q.slug AS route, t.urgent_review,
+                   t.row_version AS observed_version,
+                   (SELECT w.id FROM human_waits w WHERE w.ticket_id=t.id
+                    AND w.generation=t.generation AND w.outcome IS NULL) AS observed_wait
             FROM workflow_runs r JOIN tickets t ON t.id=r.ticket_id
             LEFT JOIN queues q ON q.id=t.queue_id
             WHERE r.ticket_id=:ticket ORDER BY r.generation DESC, r.id LIMIT 1
         """), {"ticket": ticket["id"]}).mappings().one())
+    api_wait = ticket.get("active_wait")
+    durable_wait = workflow.pop("observed_wait")
+    consistent = (ticket["row_version"] == workflow.pop("observed_version")
+                  and (api_wait["id"] if api_wait else None) == (str(durable_wait) if durable_wait else None))
     if investigation.status_code != 404 or workflow["run_generation"] == workflow["ticket_generation"]:
         investigation.raise_for_status()
     run_view = employee.get(f"{path}/runs/{workflow['run_id']}")
     require(run_view.status_code in (200, 403, 404), "Unexpected employee run response")
-    return {"ticket": ticket, "investigation": investigation.json(),
+    return {"ticket": ticket, "investigation": investigation.json(), "observation_consistent": consistent,
             "investigation_http_status": investigation.status_code, "messages": messages,
             "ticket_list": ticket_list, "run_response": {"status": run_view.status_code, "body": run_view.json()},
             "workflow": workflow, "live_grants": live_grants(engine, workflow["route"])}
