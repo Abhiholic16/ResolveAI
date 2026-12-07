@@ -95,7 +95,7 @@ def named_service(service, reports):
     return False
 
 
-def service_approvals(db, scope, reports):
+def reviewed_approvals(db, scope):
     # Use only currently visible, reviewed KB metadata.
     rows = db.execute(text(f"""
         SELECT * FROM ({ELIGIBLE}) eligible
@@ -106,8 +106,31 @@ def service_approvals(db, scope, reports):
             policy = Applicability.model_validate(row.payload["applicability"])
         except ValidationError:
             continue
-        if any(named_service(service, reports) for service in policy.service):
-            yield row, policy
+        yield row, policy
+
+
+def named_approvals(approvals, reports):
+    return [(row, policy) for row, policy in approvals
+            if any(named_service(service, reports) for service in policy.service)]
+
+
+def service_approvals(db, scope, reports):
+    return named_approvals(reviewed_approvals(db, scope), reports)
+
+
+FAMILY_QUESTIONS = {
+    "connectivity": (("VPN", "virtual private network"), "Which VPN client or service is affected?"),
+    "identity_access": (("MFA", "multi-factor authentication", "single sign-on"),
+                        "Which sign-in service or application is affected?"),
+    "email_collaboration": (("email", "mailbox"), "Which email application or service is affected?"),
+}
+
+
+def service_family(approvals, reports):
+    supported = {row.category for row, policy in approvals if policy.risk != "governed"}
+    matches = [(category, question) for category, (terms, question) in FAMILY_QUESTIONS.items()
+               if category in supported and any(named_service(term, reports) for term in terms)]
+    return matches[0] if len(matches) == 1 else (None, None)
 
 
 def relevant_approvals(db, scope: EvidenceScope, reports: list[str]):
@@ -146,7 +169,12 @@ CLARIFICATION_QUESTIONS = {
 
 
 def clarification_question(db, scope, report, default):
-    matches = relevant_approvals(db, scope, [report])
+    reviewed = list(reviewed_approvals(db, scope))
+    named = named_approvals(reviewed, [report])
+    if not named:
+        _, question = service_family(reviewed, [report])
+        return question or default
+    matches = matching_approvals(named, [report])
     eligible = [match for match in matches if match.policy.risk != "governed"]
     common = set.intersection(*(set(match.missing) for match in eligible)) if eligible else set()
     return next((question for kind, question in CLARIFICATION_QUESTIONS.items() if kind in common), default)

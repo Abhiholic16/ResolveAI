@@ -7,7 +7,10 @@ from uuid import uuid5
 from sqlalchemy import text
 
 from app.ai_provider import ProviderError, SyntheticText
-from app.applicability import matching_approvals, service_approvals, supporting_evidence
+from app.applicability import (
+    matching_approvals, named_approvals, reviewed_approvals,
+    service_approvals, service_family, supporting_evidence,
+)
 from app.evidence import Citation, EvidenceScope, read_citation, search
 from app.human_waits import _event, open_wait
 
@@ -97,19 +100,23 @@ def reserve_investigation(store, lease, sequence):
             return ticket, "committed"
         reports = [ticket["description"]]
         if sequence == 2:
-            visible = list(service_approvals(db, requester_scope(ticket), reports))
+            reviewed = list(reviewed_approvals(db, requester_scope(ticket)))
+            visible = named_approvals(reviewed, reports)
+            family, _ = service_family(reviewed, reports) if not visible else (None, None)
             categories = {CATEGORY_ROUTES[row.category][0] for row, _ in visible}
+            if family:
+                categories.add(CATEGORY_ROUTES[family][0])
             if len(categories) == 1:
                 db.execute(text("UPDATE tickets SET category = coalesce(category, :category) WHERE id = :ticket"),
                            lease.params | {"category": next(iter(categories))})
             if ticket["reported_impact"] == "individual":
                 approvals = [match for match in matching_approvals(visible, reports)
                              if match.policy.risk != "governed"]
-                if len(categories) == 1 and approvals and all(match.missing for match in approvals):
-                    missing = set.intersection(*(set(match.missing) for match in approvals))
-                    if missing:
-                        record_step(db, lease, "investigate", sequence, "clarification")
-                        return ticket, "committed"
+                missing = (set.intersection(*(set(match.missing) for match in approvals))
+                           if approvals else set())
+                if len(categories) == 1 and (family or missing):
+                    record_step(db, lease, "investigate", sequence, "clarification")
+                    return ticket, "committed"
         if sequence == 3:
             wait = continuation_wait(db, lease)
             reply = clarification_reply(db, ticket, wait["id"])

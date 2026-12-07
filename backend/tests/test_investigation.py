@@ -154,6 +154,7 @@ def test_clarification_can_continue_to_guidance(investigation):
     url = TICKETS + path
     wait = http.get(url).json()["active_wait"]
     assert wait["kind"] == "clarification"
+    assert wait["question"] == "Which VPN client or service is affected?"
     assert provider.calls == []
     reply = post(http, path + "/messages", {
         "body": REPORT, "audience": "public", "wait_id": wait["id"],
