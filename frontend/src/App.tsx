@@ -96,7 +96,7 @@ function Login({ onLogin }: { onLogin: (session: Session) => void }) {
           <input id="password" name="password" type="password" autoComplete="current-password" maxLength={256} required />
           {error && <p className="form-error" role="alert">{error}</p>}
           <button className="primary" type="submit" disabled={pending}>
-            {pending ? 'Signing inÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â¦' : 'Sign in'} <ArrowRight size={18} aria-hidden="true" />
+            {pending ? 'Signing in…' : 'Sign in'} <ArrowRight size={18} aria-hidden="true" />
           </button>
           <Link className="text-link" to="/status">System status</Link>
         </form>
@@ -243,7 +243,7 @@ export function App() {
           {session ? <div className="account">
             <span>{session.actor.display_name}<small>{roles[session.actor.role]}</small></span>
             <button type="button" onClick={() => void logout()} disabled={signingOut}>
-              <LogOut size={16} aria-hidden="true" /> {signingOut ? 'Signing outÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â¦' : 'Sign out'}
+              <LogOut size={16} aria-hidden="true" /> {signingOut ? 'Signing out…' : 'Sign out'}
             </button>
           </div> : <Link className="text-link" to="/login">Sign in</Link>}
         </header>
