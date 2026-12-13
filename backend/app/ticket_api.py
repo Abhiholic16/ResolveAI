@@ -353,13 +353,21 @@ def visible_investigation_run(db, row):
     if run or row["status"] != "in_progress" or not row["assignee_id"]:
         return run
 
-    # Taking ownership fences the old generation. Its escalated result is still
-    # relevant to the open ticket, but may never be used to continue automation.
+    # Keep an escalated handoff when an engineer takes ownership in the
+    # same queue. Transfers and reopens still retire the previous context.
     return execute(db, """
-        SELECT id, state, terminal_reason, decision_calls, diagnostic_reads, mutations
-        FROM workflow_runs WHERE ticket_id = :ticket AND generation < :generation
-            AND graph_version = 'phase3-v1' AND state = 'escalated'
-        ORDER BY generation DESC LIMIT 1
+        SELECT w.id, w.state, w.terminal_reason, w.decision_calls, w.diagnostic_reads, w.mutations
+        FROM workflow_runs w JOIN domain_events escalated ON escalated.run_id = w.id
+            AND escalated.ticket_id = w.ticket_id AND escalated.type = 'investigation_escalated'
+        WHERE w.ticket_id = :ticket AND w.generation < :generation
+            AND w.graph_version = 'phase3-v1' AND w.state = 'escalated'
+            AND NOT EXISTS (
+                SELECT 1 FROM domain_events later
+                LEFT JOIN ticket_assignments assignment ON assignment.event_id = later.id
+                WHERE later.ticket_id = w.ticket_id AND later.row_version > escalated.row_version
+                    AND (later.type = 'reopen' OR assignment.queue_id IS DISTINCT FROM assignment.source_queue_id)
+            )
+        ORDER BY w.generation DESC LIMIT 1
     """, ticket=row["id"], generation=row["generation"]).mappings().one_or_none()
 
 
