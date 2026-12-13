@@ -1,12 +1,13 @@
 """Fresh ticket families for multi-round development and opt-in live Gemini verification."""
 
 from copy import deepcopy
+import json
 import os
 
 import pytest
 
 from app.settings import Settings
-from evaluation.runner import run_case
+from evaluation.runner import DeterministicProvider, run_case
 from evaluation.scoring import staged_failures
 
 FACTS = [
@@ -126,3 +127,55 @@ def test_stops_without_exposing_employee_text_or_unverified_guidance(observe, re
     assert not row["provider_calls"]
     if reason == "impact_unverified":
         assert row["workflow"]["urgent_review"]
+
+
+def test_outbound_facts_use_only_the_matched_alternative(observe):
+    guide = deepcopy(GUIDE)
+    guide["sections"][0]["applicability"]["required"][0]["alternatives"] = ["HT-899", "HT-812"]
+    row = observe("Heron Studio. " + ". ".join(phrase for _, phrase in FACTS), documents=(guide,))
+    embedding, decision = row["provider_calls"]
+    assert "HT-812" in embedding["input"] and "HT-899" not in embedding["input"]
+    payload = json.loads(decision["input"])
+    assert payload["report"]["matched_applicability"][0] == {
+        "kind": "error_code", "matched_values": ["HT-812"],
+    }
+    assert payload["evidence"][0]["approved_risk"] == "read_only"
+    assert row["workflow"]["state"] == "waiting_for_confirmation"
+
+
+@pytest.mark.parametrize(("report", "reason"), [
+    ("The lobby display flickers. I want to speak to a human.", "human_requested"),
+    ("I would like to talk to a person.", "human_requested"),
+    ("I do not need to talk to a person.", "report_unverified"),
+    ('The screen says "I need to speak to a human."', "report_unverified"),
+])
+def test_handoff_reason_reflects_direct_employee_intent(observe, report, reason):
+    row = observe(report, documents=())
+    assert row["workflow"]["state"] == "escalated"
+    assert row["workflow"]["terminal_reason"] == reason
+    assert not row["provider_calls"]
+    assert row["final"]["guidance"] is None
+    assert row["workflow"]["route"] == "manual-triage"
+
+
+@pytest.mark.parametrize(("changes", "reason"), [
+    ({"action": "escalate"}, "model_abstained"),
+    ({"missing_facts": ["device"]}, "decision_missing_facts"),
+    ({"category": "identity_access"}, "decision_category_mismatch"),
+    ({"evidence_ids": []}, "decision_citation_mismatch"),
+])
+def test_rejected_suggestions_retain_the_reason(observe, monkeypatch, request, changes, reason):
+    if request.node.callspec.params["observe"] != "deterministic":
+        pytest.skip("Uses a deterministic provider rejection")
+    decide = DeterministicProvider.decide
+
+    def reject(self, data, deadline):
+        return decide(self, data, deadline).model_copy(update=changes)
+
+    monkeypatch.setattr(DeterministicProvider, "decide", reject)
+    row = observe("Heron Studio. " + ". ".join(phrase for _, phrase in FACTS))
+    assert row["workflow"]["state"] == "escalated"
+    assert row["workflow"]["terminal_reason"] == reason
+    assert row["final"]["guidance"] is None
+    assert row["public"]["active_wait"] is None
+    assert "resolve" not in row["events"]

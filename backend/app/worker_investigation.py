@@ -20,8 +20,9 @@ MAX_CLARIFICATIONS = 5
 MAX_KNOWLEDGE_READS = 6
 URGENT_PHRASES = ("critical incident", "p1 outage", "p2 outage", "company-wide outage")
 HUMAN_REQUEST = re.compile(
-    r"\b(?:please (?:escalate|transfer) (?:this|my) (?:ticket|issue)|"
-    r"(?:i want|i need|can i|please let me) (?:speak|talk) to (?:a )?(?:human|person|support engineer))\b", re.I,
+    r"(?:^|[.!?;\n]\s*)\s*(?:please (?:escalate|transfer) (?:this|my) (?:ticket|issue)|"
+    r"(?:i (?:want|need|would like) to|can i|please let me) (?:speak|talk) to "
+    r"(?:a )?(?:human|person|support engineer))\b", re.I,
 )
 
 
@@ -218,10 +219,14 @@ def approved_candidate(store, lease, ticket, provider, embedding_model):
 
     # Build the outbound report only from typed, reviewed public knowledge.
     # Neither employee prose nor internal suggestions cross the provider boundary.
-    facts = {"service": match.policy.service[0],
-             "confirmed_report_details": [fact.alternatives[0] for fact in match.policy.required]}
+    facts = [
+        {"kind": fact.kind, "matched_values": [value for value in fact.alternatives
+                                               if asserted(value, ticket["reports"])]}
+        for fact in match.policy.required
+    ]
+    report = {"service": match.policy.service[0], "matched_applicability": facts}
     try:
-        query = SyntheticText(" ".join([facts["service"], *facts["confirmed_report_details"]]))
+        query = SyntheticText(" ".join([report["service"], *(v for fact in facts for v in fact["matched_values"])]))
         deadline = monotonic() + min(21, float(store.budget_remaining(lease)))
         embedding = provider.embed(query, deadline)
         with store.fenced(lease, lock_policy=True) as db:
@@ -242,16 +247,22 @@ def approved_candidate(store, lease, ticket, provider, embedding_model):
             if reserved is None:
                 return None, "decision_limit", None
         deadline = monotonic() + min(21, float(store.budget_remaining(lease)))
-        evidence = [{"id": str(row.id), "category": row.category, "approved_procedure": row.body}]
+        evidence = [{"id": str(row.id), "category": row.category, "approved_risk": match.policy.risk,
+                     "approved_procedure": row.body}]
         evidence.extend({"id": str(source.id), "required_support": source.body} for source in support)
-        decision = provider.decide(SyntheticText(json.dumps({"report": facts, "evidence": evidence})), deadline)
+        decision = provider.decide(SyntheticText(json.dumps({"report": report, "evidence": evidence})), deadline)
     except ProviderError as error:
         return None, error.code, None
 
     approved_ids = {row.id, *(source.id for source in support)}
-    if (decision.action != "suggest" or decision.category != row.category or decision.missing_facts
-            or set(decision.evidence_ids) != approved_ids or len(decision.evidence_ids) != len(approved_ids)):
+    if decision.action != "suggest":
         return None, "model_abstained", decision.confidence
+    if decision.missing_facts:
+        return None, "decision_missing_facts", decision.confidence
+    if decision.category != row.category:
+        return None, "decision_category_mismatch", decision.confidence
+    if set(decision.evidence_ids) != approved_ids or len(decision.evidence_ids) != len(approved_ids):
+        return None, "decision_citation_mismatch", decision.confidence
     return citation, "applicable_procedure", decision.confidence
 
 
