@@ -8,7 +8,7 @@ Design and verification milestones. Dates and staffing remain open. Phase 1 sign
 | --- | --- |
 | 1. Design signoff | Product and engineering review the ten documents, three scenarios, policy, interfaces, traceability, source gaps and provisional defaults. Record signoff and open decision owners before Phase 2. |
 | 2. Engineering foundation | Establish Compose and CI, signed-in role views, database migrations, synthetic seed, intake, manual queues, lifecycle, domain audit and persistent worker. Pass FND-01–07 below with recorded evidence. Covers FR-01–03, FR-09, FR-12–13 and relevant NFRs. |
-| 3. Knowledge and diagnosis | Establish ingest/index/publication and revocation, triage and override policy, tool adapters and single bounded graph. Deliver VPN and unknown-app scenarios. Verify AC-01, AC-02, AC-05, AC-06. |
+| 3. Knowledge and diagnosis | **Completed 13 December 2026.** Establish ingest/index/publication and revocation, triage and override policy, tool adapters and single bounded graph. Deliver VPN and unknown-app scenarios. Verify AC-01, AC-02, AC-05, AC-06. |
 | 4. Governed simulation | Add AI draft, engineer review, independent approval, atomic receipt, verification and hold. Prove post-commit crash replay, rollback and authorization races. Verify AC-03 and AC-04 including the supplemental governed regression cases in Evaluation. |
 | 5. MVP evidence | Complete actual-record analytics, keyboard and routing checks, restart drills, verified provider config, held-out and load reports. Resolve release blockers and pass all AC families. Keep Langfuse as a later choice. |
 
@@ -98,4 +98,8 @@ The opt-in durable investigation now connects the provider, retrieval, clarifica
 
 ## Phase 3 investigation and handoff candidate
 
-The candidate extends FR-04, FR-07, FR-08 and FR-12 with bounded paraphrases, a scoped engineer continuation and a richer handoff. It exercises parts of AC-02, AC-05, AC-06 and AC-07 in isolated PostgreSQL and Edge. Approved knowledge versions now own the provider input vocabulary and action eligibility. The EVAL-120 review draft is outside development data and awaits independent adjudication and completed fixture setup. The release remains gated on the frozen evaluation, acceptance thresholds and remaining safety verification. Phase 4 simulator work is deferred.
+The candidate extends FR-04, FR-07, FR-08 and FR-12 with bounded paraphrases, a scoped engineer continuation and a richer handoff. It exercises parts of AC-02, AC-05, AC-06 and AC-07 in isolated PostgreSQL and Edge. Approved knowledge versions now own the provider input vocabulary and action eligibility. The EVAL-120 review draft is outside development data and awaits independent adjudication and completed fixture setup. At that checkpoint the release was gated on frozen evaluation and safety verification. Phase 4 simulator work was deferred.
+
+## Phase 3 release closure
+
+**Completed 13 December 2026.** The owner approved release for evaluated commit `aaae42b` and the documented configuration. Independent60 passed all 15 original gates and every required workflow observation. The Phase 3 release hold is lifted for that configuration. See the [release record](PHASE-3-RELEASE.md) for limitations and exceptions. Phase 4 is a separate milestone awaiting implementation authorization.
