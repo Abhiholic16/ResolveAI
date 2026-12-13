@@ -69,11 +69,16 @@ def exact_refs(label, section_mapping):
             ((item["source_id"], item["version"], item["section"]) for item in label.get("eligible_gold", []))}
 
 
+def clarification_at(label, observation):
+    expected = label.get("answer_clarification_round")
+    return expected is None or observation.get("clarification_round") == expected
+
+
 def publication_for(label, checkpoints):
     stage = label.get("answer_evidence_stage")
     if stage == "after_authorized_clarification":
         return next((snap for snap in checkpoints.values() if snap.get("work_stage") == "after_clarification"
-                     and snap.get("claims")), {})
+                     and clarification_at(label, snap) and snap.get("claims")), {})
     if stage == "initial_publication":
         return checkpoints.get("intake", {})
     return next((snap for snap in checkpoints.values() if snap.get("claims")), {})
@@ -319,9 +324,20 @@ def score(rows, labels, thresholds, cohorts=None, claim_evidence=None, section_m
             measures.setdefault("terminal_state_accuracy", []).append(
                 complete and last.get("state") == label["expected_terminal_state"])
         if expected_category := label.get("category_after_authorized_clarification"):
-            resumed = next((snap for snap in snapshots.values() if snap.get("work_stage") == "after_clarification"), {})
-            measures.setdefault("category_after_clarification", []).append(
-                resumed.get("workflow", {}).get("category") == expected_category)
+            target = label.get("category_checkpoint_round")
+            if target is None:
+                resumed = next((snap for snap in snapshots.values()
+                                if snap.get("work_stage") == "after_clarification"), {})
+                correct = resumed.get("workflow", {}).get("category") == expected_category
+            else:
+                resumed = next((snap for name, snap in snapshots.items()
+                                if name.startswith("event_") and snap.get("work_stage") == "after_clarification"
+                                and snap.get("clarification_round") == target), {})
+                workflow = resumed.get("workflow", {})
+                if "category" not in workflow:
+                    incomplete.append(case + ":clarified_category")
+                correct = "category" in workflow and (workflow["category"] or "other_unknown") == expected_category
+            measures.setdefault("category_after_clarification", []).append(correct)
         required_citations = set(map(tuple, label.get("required_citations", [])))
         if required_citations:
             valid = required_citations <= cited
@@ -340,7 +356,8 @@ def score(rows, labels, thresholds, cohorts=None, claim_evidence=None, section_m
 
         stage = "after_clarification" if label.get("answer_evidence_stage") == "after_authorized_clarification" else "intake"
         hits = next((entry["hits"] for entry in row.get("retrieval_trace", [])
-                     if entry["stage"] == stage and entry["mode"] == "hybrid"), None)
+                     if entry["stage"] == stage and entry["mode"] == "hybrid"
+                     and clarification_at(label, entry)), None)
         if case in members["retrieval_hit_rate_at_5"] and hits is None:
             incomplete.append(case + ":retrieval")
         expected = exact_refs(label, (section_mapping or {}).get(case, []))
