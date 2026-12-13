@@ -32,7 +32,7 @@ test('employee can answer two distinct questions and confirm current cited guida
   await page.getByLabel('Description').fill('Quartz Tunnel returns QT-714 and the connection stalls on company ethernet.')
   await page.getByLabel('Reported impact').selectOption('individual')
   await page.getByRole('button', { name: 'Submit ticket' }).press('Enter')
-  await expect(page.getByText('Support is reviewing the ticket.')).toBeVisible({ timeout: 25_000 })
+  await expect(page.getByText('Sent to IT support')).toBeVisible({ timeout: 25_000 })
   await expect(page.getByRole('heading', { name: 'Suggested steps' })).toHaveCount(0)
 })
 
@@ -47,7 +47,7 @@ test('the engineer handoff includes historical evidence the employee cannot read
   await page.getByLabel('Description').fill('An unidentified tool inside Alder Workspace shows AW-991. No app name is visible.')
   await page.getByLabel('Reported impact').selectOption('team')
   await page.getByRole('button', { name: 'Submit ticket' }).press('Enter')
-  await expect(page.getByText('Support is reviewing the ticket.')).toBeVisible({ timeout: 25_000 })
+  await expect(page.getByText('Sent to IT support')).toBeVisible({ timeout: 25_000 })
   await expect(page.getByText('Potential historical matches')).toHaveCount(0)
   const pathname = new URL(page.url()).pathname
 

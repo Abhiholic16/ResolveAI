@@ -353,6 +353,22 @@ def citation_summary(evidence):
             "title": evidence.title}
 
 
+def employee_handoff_message(reason):
+    # Public explanations never include internal evidence, provider rationale or queue grants.
+    return {
+        "human_requested": "You asked to speak with IT support.",
+        "impact_unverified": "The reported impact needs prompt review by IT support.",
+        "confirmation_negative": "You told us the suggested steps did not resolve the issue.",
+        "confirmation_not_received": "IT support will follow up because we did not receive a confirmation.",
+        "clarification_expired": "The question expired before we received an answer.",
+        "conflicting_evidence": "The available information points to different procedures, so IT support will check which applies.",
+        "governed_action": "The next step needs authorization from IT support.",
+        "report_unverified": "We couldn't match your report to a reviewed procedure that we could safely recommend.",
+        "no_progress": "We couldn't match your report and reply to a reviewed procedure that we could safely recommend.",
+        "evidence_revoked": "The instructions are no longer available for this ticket.",
+    }.get(reason, "The automated review could not provide a verified next step.")
+
+
 @router.get("/{id}/investigation")
 def investigation_detail(id: UUID, request: Request):
     with authorized(request) as (db, principal):
@@ -371,7 +387,10 @@ def investigation_detail(id: UUID, request: Request):
                         if support:
                             guidance["supporting_citations"] = [citation_summary(source) for source in support]
             state = "needs_review" if run["state"] == "waiting_for_confirmation" and not guidance else run["state"]
-            return dict(state=state, guidance=guidance)
+            result = dict(state=state, guidance=guidance)
+            if state == "escalated":
+                result["handoff_message"] = employee_handoff_message(run["terminal_reason"])
+            return result
 
         actor = principal.actor
         matches = []

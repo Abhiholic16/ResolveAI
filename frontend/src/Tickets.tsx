@@ -23,6 +23,10 @@ const categories = {
 const statuses = ['submitted', 'in_progress', 'awaiting_employee', 'awaiting_approval', 'resolved', 'closed', 'cancelled']
 const priorities = [['p3', 'p4', 'p4'], ['p2', 'p3', 'p4'], ['p1', 'p2', 'p3']]
 const label = (value: string) => value.charAt(0).toUpperCase() + value.slice(1).replaceAll('_', ' ')
+const ticketStatus = (value: string) => ({ submitted: 'New', in_progress: 'In progress',
+  awaiting_employee: 'Needs your reply', awaiting_approval: 'Awaiting approval',
+  resolved: 'Resolved', closed: 'Closed', cancelled: 'Cancelled',
+} as Record<string, string>)[value] ?? label(value)
 const date = (value: string) => new Date(value).toLocaleString()
 
 class TicketError extends Error {
@@ -98,8 +102,8 @@ export function TicketList({ session, staff }: { session: Session; staff?: boole
   }
   return <>
     <section className="intro ticket-heading"><div><h1>{staff ? 'Support queues' : 'My tickets'}</h1>
-      <p>{staff ? 'Review and work tickets in your assigned queues.' : 'Track your requests and replies from IT support.'}</p></div>
-      {!staff && <Link className="primary ticket-link" to="/tickets/new">New ticket</Link>}
+      <p>{staff ? 'Review requests and assign work within your queues.' : 'Find your requests, next steps, and replies from IT support.'}</p></div>
+      {!staff && <Link className="primary ticket-link" to="/tickets/new">Create ticket</Link>}
     </section>
     <form className="panel ticket-filters" onSubmit={filter} key={search.toString()}>
       <label>Status<select name="status" defaultValue={search.get('status') ?? ''}>
@@ -125,7 +129,7 @@ export function TicketList({ session, staff }: { session: Session; staff?: boole
           <small>{ticket.reference}</small><strong>{ticket.summary}</strong>
           <small>Updated {date(ticket.updated_at)}</small>
         </Link>
-        <span className="ticket-badge">{label(ticket.status)}</span>
+        <span className="ticket-badge">{staff && ticket.status === 'awaiting_employee' ? 'Waiting for employee' : ticketStatus(ticket.status)}</span>
         {staff && <span>{ticket.effective_priority?.toUpperCase() ?? 'Untriaged'}</span>}
       </li>)}
     </ul> : <section className="panel empty-panel"><h2>No tickets to show</h2><p>{staff ? 'New tickets in your scope will appear here.' : 'Submit a support request or change your filters.'}</p></section>)}
@@ -190,8 +194,25 @@ function Conversation({ session, ticket, staff }: { session: Session; ticket: Ti
     queryKey: ['tickets', session.actor.id, ticket.id, 'messages', cursor],
     queryFn: ({ signal }) => request<Page<Message>>(path + (cursor ? '?' + new URLSearchParams({ cursor }) : ''), signal),
     retry: false,
+    refetchInterval: !cursor && !['closed', 'cancelled'].includes(ticket.status) ? 4000 : false,
   })
-  const send = useCommand<Message>(session, path, () => { form.current?.reset(); setCursor(null) })
+  const client = useQueryClient()
+  const clarification = !staff && ticket.active_wait?.kind === 'clarification' ? ticket.active_wait : null
+  const messagesKey = ['tickets', session.actor.id, ticket.id, 'messages', null]
+  const send = useCommand<Message>(session, path, message => {
+    form.current?.reset()
+    setCursor(null)
+    client.setQueryData<Page<Message>>(messagesKey, previous => previous && ({
+      ...previous, items: [message, ...previous.items.filter(item => item.id !== message.id)],
+    }))
+  })
+  const submittedWait = useRef<string | null>(null)
+  const busy = send.isPending || (!!clarification && send.isSuccess && clarification.id === submittedWait.current)
+  function submitReply(body: FormDataEntryValue | null, audience: FormDataEntryValue = 'public') {
+    if (busy) return
+    submittedWait.current = clarification?.id ?? null
+    send.mutate({ body, audience, ...(clarification ? { wait_id: clarification.id } : {}) })
+  }
   return <section className="panel ticket-conversation" aria-labelledby="conversation">
     <h2 id="conversation">Conversation</h2>
     {messages.isPending && <p role="status">Loading messages…</p>}
@@ -208,22 +229,23 @@ function Conversation({ session, ticket, staff }: { session: Session; ticket: Ti
       <form ref={form} className="ticket-form" onSubmit={event => {
         event.preventDefault()
         const data = new FormData(event.currentTarget)
-        const submitter = (event.nativeEvent as SubmitEvent).submitter
-        const reply = submitter?.getAttribute('value') === 'clarification'
-        send.mutate({ body: data.get('body'), audience: data.get('audience') ?? 'public',
-          ...(reply && ticket.active_wait ? { wait_id: ticket.active_wait.id } : {}) })
+        submitReply(data.get('body'), data.get('audience') ?? 'public')
       }}>
         {staff && <label>Audience<select name="audience"><option value="public">Public reply</option>
           <option value="internal">Internal note</option></select></label>}
-        {ticket.active_wait?.kind === 'clarification' && <div>
-          <p>{ticket.active_wait.question}</p>
-          <p>Reply by {date(ticket.active_wait.deadline)}.</p>
+        {clarification && <div className="conversation-question">
+          <strong>IT support needs your reply</strong>
+          <p>{clarification.question}</p>
+          <small>Reply by {date(clarification.deadline)}.</small>
         </div>}
         <label>Message<textarea name="body" rows={3} required maxLength={8000} /></label>
         {send.error && <Failure error={send.error} />}
-        {send.isSuccess && <p role="status">{send.data?.advanced_wait ? 'Clarification sent.' : 'Message posted.'}</p>}
-        <button className="primary" disabled={send.isPending}>{send.isPending ? 'Posting…' : 'Post message'}</button>
-        {ticket.active_wait?.kind === 'clarification' && <button value="clarification" disabled={send.isPending}>Send clarification</button>}
+        {send.isSuccess && <p role="status">{send.data?.advanced_wait ? 'Reply received. Your ticket will update here.' :
+          submittedWait.current ? 'Message saved. That question is no longer open.' : 'Message posted.'}</p>}
+        <div className="conversation-actions">
+          <button className="primary" disabled={busy}>{send.isPending ? 'Sending…' : clarification ? 'Send clarification' : 'Post message'}</button>
+          {clarification && <button type="button" disabled={busy} onClick={() => submitReply('Please escalate this ticket.')}>Ask for a human</button>}
+        </div>
       </form>}
   </section>
 }
@@ -235,7 +257,7 @@ type HistoricalMatch = {
   payload: { root_cause: string; resolution: string; observed_outcome: string }
 }
 type InvestigationData = {
-  state: string; guidance?: (Citation & { supporting_citations?: CitationLink[] }) | null
+  state: string; handoff_message?: string; guidance?: (Citation & { supporting_citations?: CitationLink[] }) | null
   reason?: string; matches?: HistoricalMatch[]
   decision_calls?: number; diagnostic_reads?: number
   handoff?: {
@@ -280,10 +302,15 @@ function Investigation({ session, ticket, staff }: { session: Session; ticket: T
     {status.isError && <Failure error={status.error} retry={() => void status.refetch()} />}
     {!status.isError && result && <>
       <p role="status">{state === 'active' ? 'Reviewing your report.' :
-        state === 'escalated' ? 'Support is reviewing the ticket.' :
+        state === 'escalated' ? staff ? 'Handed to support.' : 'Sent to IT support' :
         state === 'needs_review' ? 'The guidance is no longer available. Support will review the ticket.' :
-        state === 'waiting_for_confirmation' ? 'Awaiting your confirmation.' :
+        state === 'waiting_for_confirmation' ? 'Check the suggested steps and tell us what happened.' :
+        state === 'waiting_for_clarification' ? 'Waiting for your reply below.' :
         state === 'completed' ? 'Investigation complete.' : label(result.state)}</p>
+      {!staff && state === 'escalated' && <div className="handoff-note">
+        <p>{result.handoff_message ?? 'The automated review could not provide a verified next step.'}</p>
+        {ticket.status !== 'resolved' && ticket.status !== 'closed' && <p>Your ticket remains open. You can add details below and check this conversation for a reply.</p>}
+      </div>}
       {guide && <>
         <h3>Suggested steps</h3>
         <p className="ticket-body">{guide.body}</p>
@@ -362,7 +389,7 @@ export function TicketDetail({ session, staff }: { session: Session; staff?: boo
   const query = useQuery({
     queryKey: ['tickets', session.actor.id, id],
     queryFn: ({ signal }) => request<Ticket>('/' + id, signal), retry: false,
-    refetchInterval: query => !staff && query.state.data &&
+    refetchInterval: query => query.state.data &&
       (['submitted', 'awaiting_employee'].includes(query.state.data.status) ||
         query.state.data.has_investigation && ['in_progress', 'awaiting_employee'].includes(query.state.data.status)) ? 3000 : false,
   })
@@ -375,7 +402,7 @@ export function TicketDetail({ session, staff }: { session: Session; staff?: boo
   const action = (name: string) => ticket.allowed_actions.includes(name)
   return <>{back}
     <section className="intro"><p>{ticket.reference}</p><h1>{ticket.summary}</h1>
-      <span className="ticket-badge">{label(ticket.status)}</span>
+      <span className="ticket-badge">{staff && ticket.status === 'awaiting_employee' ? 'Waiting for employee' : ticketStatus(ticket.status)}</span>
       {staff && <span className="ticket-badge">{ticket.effective_priority?.toUpperCase() ?? 'Untriaged'}</span>}
     </section>
     <div className="ticket-detail">

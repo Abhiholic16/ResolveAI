@@ -272,3 +272,7 @@ An independent evaluator should author fresh service families outside the reposi
 ### Phase 3 release evidence
 
 Independent60 passed all 15 original acceptance gates and recorded zero missing or mismatched workflow observations. The owner approved release on 13 December 2026. The [Phase 3 release record](PHASE-3-RELEASE.md) gives the four-run comparison, the three owner-approved exceptions and the evaluated configuration. The historical hold above is superseded for that configuration. Restricted inputs, answers, approvals and execution traces are retained in private storage.
+
+### Workspace handoff and reply quality
+
+A local review found an authorized clarification reply could resume, find no applicable reviewed procedure and safely hand off while the employee saw only a generic status. The employee projection now explains the reason in plain language without exposing raw provider data, staff-only evidence or queue grants. A single contextual conversation action submits an active employee clarification with its wait identifier. Staff public messages and internal notes retain their separate permissions and do not settle employee waits. The existing investigator, routing, retrieval, confirmation and scoring rules are unchanged. This covers FR-02, FR-05, FR-08 and AC-05b and AC-07b. Prior frozen evaluation evidence remains tied to its original runtime.

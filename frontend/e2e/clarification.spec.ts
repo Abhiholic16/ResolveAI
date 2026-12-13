@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-test('employee distinguishes an ordinary message from an explicit clarification reply', async ({ page }) => {
+test('employee replies through one context-aware primary send action', async ({ page }) => {
   test.skip(process.env.DEMO_CLARIFICATION_ENABLED !== 'true', 'Requires the synthetic clarification workflow.')
   await page.setViewportSize({ width: 375, height: 812 })
   await page.goto('/tickets/new')
@@ -16,27 +16,21 @@ test('employee distinguishes an ordinary message from an explicit clarification 
   await page.getByLabel('Reported impact').selectOption('individual')
   await page.getByRole('button', { name: 'Submit ticket' }).press('Enter')
   await expect(page.getByRole('heading', { name: summary })).toBeVisible()
-  await expect(async () => {
-    await page.reload()
-    await expect(page.getByRole('button', { name: 'Send clarification' })).toBeVisible({ timeout: 700 })
-  }).toPass({ timeout: 12_000 })
+  await expect(page.getByRole('button', { name: 'Send clarification' })).toBeVisible({ timeout: 12_000 })
   await expect(page.getByText('No replies yet.')).toBeVisible()
   const field = page.getByLabel('Message')
-  await field.fill('This is an ordinary update.')
+  await field.fill('Error 11 on my test laptop.')
   await field.press('Tab')
-  const ordinary = page.getByRole('button', { name: 'Post message' })
-  await expect(ordinary).toBeFocused()
-  expect(await ordinary.evaluate(button => {
+  const reply = page.getByRole('button', { name: 'Send clarification' })
+  await expect(reply).toBeFocused()
+  await expect(page.getByRole('button', { name: 'Post message' })).toHaveCount(0)
+  expect(await reply.evaluate(button => {
     const style = getComputedStyle(button)
     return style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0
   })).toBe(true)
-  await ordinary.press('Enter')
-  await expect(page.getByText('This is an ordinary update.')).toBeVisible()
-  const reply = page.getByRole('button', { name: 'Send clarification' })
-  await expect(reply).toBeVisible()
-  await field.fill('Error 11 on my test laptop.')
   await reply.press('Enter')
-  await expect(page.getByRole('status').getByText('Clarification sent.')).toBeVisible()
+  await expect(page.getByText('Reply received. Your ticket will update here.')).toBeVisible()
+  await expect(page.getByText('Error 11 on my test laptop.')).toBeVisible()
   await expect(reply).toHaveCount(0)
   await page.reload()
   await expect(page.getByText('Error 11 on my test laptop.')).toBeVisible()

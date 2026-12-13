@@ -119,7 +119,7 @@ function ScopePage({ session, kind }: { session: Session; kind: 'queues' | 'appr
         <h2>{g.queue_name}</h2>
       </li>)}
     </ul>
-    <p className="availability">{queues ? 'Case lists will be available when ticket management is enabled.' : 'Approval requests and decisions will be available in a later phase.'}</p>
+    <p className="availability">{queues ? 'Case lists will be available when ticket management is enabled.' : 'You can see your approval scope here. Approval decisions are not enabled.'}</p>
   </>
 }
 
@@ -131,6 +131,7 @@ function Overview({ session }: { session: Session }) {
       <h1>Workspace overview</h1>
       <p>Welcome, {session.actor.display_name}. Open a workspace area below.</p>
     </section>
+    {session.actor.role === 'employee' && <Link className="primary ticket-link workspace-cta" to="/tickets/new">Create ticket</Link>}
     <div className="scope-grid">
       {links.map(({ to, label, icon: Icon }) => <Link key={to} to={to} className="panel shortcut">
         <div className="panel-icon"><Icon size={21} aria-hidden="true" /></div>
@@ -207,7 +208,7 @@ export function App() {
       <Link className="text-link" to="/status"> System status</Link>
     </main>
   }
-  if (!statusPage && query.isPending) return <main className="content" role="status">Checking your sessionÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â¦</main>
+  if (!statusPage && query.isPending) return <main className="content" role="status">Checking your session…</main>
   if (!session && !statusPage) {
     if (path !== '/login') return <Navigate to="/login" replace state={{ from: path }} />
     return <Login onLogin={next => updateSession(next)} />

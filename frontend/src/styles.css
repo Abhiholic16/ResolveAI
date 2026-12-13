@@ -120,3 +120,51 @@ button:disabled { opacity: .65; cursor: wait; }
 .ticket-error { color: #8e2020; background: #fff1f1; padding: .75rem; border-radius: 8px; }
 .ticket-error button { margin-left: .65rem; }
 @media (max-width: 850px) { .ticket-detail { grid-template-columns: minmax(0, 1fr); } }
+
+/* Workspace layout */
+:root {
+  color: #182528;
+  background: #f4f7f7;
+}
+.workspace { min-width: 0; }
+.content { padding: clamp(1rem, 3vw, 2.5rem); }
+.sidebar { background: #13302d; }
+.topbar { padding-inline: clamp(1rem, 3vw, 2.5rem); }
+.intro {
+  background: #fff;
+  color: #142a28;
+  border: 1px solid #dbe4e2;
+  border-radius: .85rem;
+  padding: clamp(1rem, 3vw, 2rem);
+}
+.intro p { color: #46605c; }
+.intro-label { color: #23604e; }
+h1 { font-size: clamp(1.7rem, 3vw, 2.45rem); }
+.primary { background: #17634f; border-color: #17634f; color: #fff; font-weight: 650; }
+.primary:hover:enabled, a.primary:hover { background: #104c3d; color: #fff; }
+.workspace-cta { margin-bottom: 1rem; }
+.ticket-column > .panel, .ticket-list { min-width: 0; }
+.ticket-conversation, .ticket-list { display: block; }
+.ticket-conversation > h2 { margin: 0 0 .75rem; }
+.ticket-conversation > h3 { margin-top: 1rem; }
+.ticket-conversation > :is(ul,ol):not(.ticket-messages) { padding-inline-start: 1.25rem; }
+.ticket-conversation > ul:not(.ticket-messages) { list-style: disc; }
+.ticket-conversation > ol:not(.ticket-messages) { list-style: decimal; }
+.ticket-conversation .ticket-form { max-width: none; margin-top: .85rem; }
+.ticket-detail { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+.ticket-column:empty { display: none; }
+.ticket-detail:has(.ticket-column:empty) { grid-template-columns: minmax(0, 1fr); }
+.ticket-messages { display: grid; gap: .55rem; margin-block: .75rem; }
+.ticket-messages li { border: 1px solid #e0e9e6; border-radius: .65rem; background: #f7faf9; padding: .75rem .95rem; }
+.ticket-messages li:last-child { border: 1px solid #e0e9e6; }
+.ticket-messages small { color: #546963; margin-left: .45rem; }
+.conversation-question, .handoff-note { background: #edf6f3; border-left: 3px solid #22836b; padding: .7rem .9rem; border-radius: .35rem; }
+.conversation-actions { display: flex; flex-wrap: wrap; gap: .65rem; }
+button, .ticket-link, .ticket-filters select { min-height: 2.5rem; }
+@media (max-width: 850px) {
+  .ticket-detail { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 680px) {
+  .topbar, .account { flex-wrap: wrap; }
+  .ticket-filters label { flex: 1 1 9rem; min-width: 0; }
+}

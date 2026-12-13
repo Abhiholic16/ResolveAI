@@ -270,7 +270,9 @@ def test_revocation_after_generation_withholds_publication(investigation):
     try:
         lease = work(worker, provider)
         assert provider.calls == ["embed", "decide"]
-        assert http.get(TICKETS + path + "/investigation").json() == {"state": "escalated", "guidance": None}
+        public = http.get(TICKETS + path + "/investigation").json()
+        assert public["state"] == "escalated" and public["guidance"] is None
+        assert public["handoff_message"] and "reason" not in public
         with worker.engine.connect() as db:
             assert db.scalar(text("SELECT terminal_reason FROM workflow_runs WHERE id=:run"), lease.params) == "evidence_revoked"
     finally:
