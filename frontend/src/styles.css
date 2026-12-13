@@ -115,6 +115,7 @@ button:disabled { opacity: .65; cursor: wait; }
 .ticket-conversation { padding: 1.15rem; overflow-wrap: anywhere; }
 .ticket-conversation .ticket-form { padding: 0; }
 .ticket-body, .ticket-messages p { white-space: pre-wrap; }
+.panel.ticket-action { display: block; }
 .ticket-action summary { cursor: pointer; padding: 1rem; font-weight: 650; }
 .ticket-form .ticket-check { display: flex; align-items: center; }
 .ticket-error { color: #8e2020; background: #fff1f1; padding: .75rem; border-radius: 8px; }

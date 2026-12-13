@@ -390,8 +390,7 @@ export function TicketDetail({ session, staff }: { session: Session; staff?: boo
     queryKey: ['tickets', session.actor.id, id],
     queryFn: ({ signal }) => request<Ticket>('/' + id, signal), retry: false,
     refetchInterval: query => query.state.data &&
-      (['submitted', 'awaiting_employee'].includes(query.state.data.status) ||
-        query.state.data.has_investigation && ['in_progress', 'awaiting_employee'].includes(query.state.data.status)) ? 3000 : false,
+      ['submitted', 'awaiting_employee', 'in_progress'].includes(query.state.data.status) ? 3000 : false,
   })
   const back = <Link className="text-link" to={staff ? '/queues' : '/tickets'}>{staff ? 'Support queues' : 'My tickets'}</Link>
   if (query.isPending) return <>{back}<p role="status">Loading ticket…</p></>
