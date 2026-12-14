@@ -7,7 +7,6 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.ai_provider import EMBEDDING_FORMAT, ProviderError, SyntheticText
-from app.applicability import Applicability
 from app.evidence import EvidenceScope, search, unit_vector
 from app.evidence_ingest import EvidenceDocument, ingest
 from app.knowledge_api import record
@@ -18,10 +17,9 @@ class Proposal(BaseModel):
     model_config = ConfigDict(extra="forbid")
     action: Literal["create", "update", "associate", "none"]
     target: str | None = None
-    title: str = Field(max_length=240)
-    category: Literal["connectivity", "identity_access", "email_collaboration", "software_apps", "unknown"]
-    paragraphs: list[str] = Field(max_length=8)
-    applicability: Applicability | None = None
+    title: str = Field(default="", max_length=240)
+    category: str = "unknown"
+    paragraphs: list[str] = Field(default_factory=list, max_length=8)
 
 
 PROPOSAL_INSTRUCTIONS = (
@@ -32,10 +30,10 @@ PROPOSAL_INSTRUCTIONS = (
     "Include reported symptoms, exact applicability conditions, supported steps, their limitations "
     "and when to escalate. Omit root cause unless explicitly verified. Do not copy any personal "
     "information, credentials or identifiers of accounts. Do not invent steps or facts. A single "
-    "case only supports the specific conditions observed. Use applicability only for a read-only "
-    "or reversible step with an exact service and at least one literal reported prerequisite, "
-    "authority service_owner and confirmation employee. These are review proposals only. "
-    "Use an empty paragraphs list and null applicability when no draft content is needed."
+    "case only supports the specific conditions observed. Write applicability and escalation as "
+    "separate plain-text paragraphs and include the exact affected service. These are review "
+    "proposals only. A reviewer must supply the structured approval conditions before the "
+    "investigation can recommend a step. Use an empty paragraphs list when no draft is needed."
 )
 
 CHUNK_QUERY = """
@@ -166,9 +164,9 @@ def make_proposal(engine, provider, model, case, snapshot, query_vector):
         return id, source, base, json.dumps({"title": target["title"]}), "associated"
     document = EvidenceDocument.model_validate({
         "source_id": source, "version": (base or 0) + 1, "title": proposal.title or title,
-        "category": proposal.category, "kind": "kb", "policy": "self_help", "provenance": "reviewed-article",
+        "category": category, "kind": "kb", "policy": "self_help", "provenance": "reviewed-article",
         "sections": [{"id": "guidance", "heading": "Symptoms and troubleshooting",
-                      "paragraphs": proposal.paragraphs, "applicability": proposal.applicability}],
+                      "paragraphs": proposal.paragraphs}],
     })
     return id, source, base, document.model_dump_json(), "draft"
 

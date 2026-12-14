@@ -2,7 +2,8 @@
 from sqlalchemy import text
 
 from app.ai_provider import ProviderError
-from app.knowledge_worker import process_knowledge
+from app.evidence import EvidenceScope, search
+from app.knowledge_worker import Proposal, process_knowledge
 from app.seed_demo import fixture_id
 from test_auth import client, store  # noqa: F401
 from test_tickets import TICKETS, login, post
@@ -19,6 +20,9 @@ class Embedding:
         if self.broken:
             raise ProviderError("unavailable")
         return [1.0] + [0.0] * 767
+
+    def structured(self, *_):
+        return Proposal(action="none", title="", category="unknown", paragraphs=[])
 
 
 def grant(engine):
@@ -78,6 +82,15 @@ def test_manual_resolution_confirmation_and_reopen(client):
     result = post(http, path + "/transitions", {"expected_version": assigned.json()["row_version"],
         "action": "resolve", "reason": "Recorded the observed test outcome.", "outcome": "Test access worked."}, staff)
     assert result.status_code == 200
+    engine = http.app.state.engine
+    process_knowledge(engine, Embedding(), MODEL, learn=True)
+    with engine.connect() as db:
+        user = db.execute(text("SELECT organization_id,id FROM users WHERE login='engineer'")).one()
+        scope = EvidenceScope(user.organization_id, user.id, "staff", fixture_id("Manual Triage"))
+        unconfirmed = search(db, scope, "FY-129", embedding=[1.0] + [0.0] * 767)
+        assert unconfirmed[0].payload["observed_outcome"] == "unconfirmed"
+        requester = EvidenceScope(user.organization_id, fixture_id("employee"), "employee")
+        assert not search(db, requester, "FY-129", embedding=[1.0] + [0.0] * 767)
     confirm = KNOWLEDGE + "/tickets" + path + "/confirmation"
     body = {"confirmed": True, "expected_version": result.json()["row_version"]}
     assert http.post(confirm, headers=staff, json=body).status_code == 403
@@ -85,8 +98,15 @@ def test_manual_resolution_confirmation_and_reopen(client):
     for _ in range(2):
         assert http.post(confirm, headers=employee, json=body).json() == {"outcome": "confirmed"}
     assert http.get(TICKETS + path).json()["engineer_outcome"] == "confirmed"
+    process_knowledge(engine, Embedding(), MODEL, learn=True)
+    with engine.connect() as db:
+        confirmed = search(db, scope, "FY-129", embedding=[1.0] + [0.0] * 767)
+        assert len(confirmed) == 1 and confirmed[0].payload["observed_outcome"] == "confirmed"
+        assert confirmed[0].version > unconfirmed[0].version
     assert post(http, path + "/transitions", {"action": "reopen", "expected_version": body["expected_version"],
         "reason": "The synthetic issue recurred."}, employee).status_code == 200
     assert http.post(confirm, headers=employee, json=body).status_code == 409
     assert http.get(TICKETS + path).json()["engineer_outcome"] == "reopened"
+    with engine.connect() as db:
+        assert not search(db, scope, "FY-129", embedding=[1.0] + [0.0] * 767)
 
