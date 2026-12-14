@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import type { Session } from './session'
-import { EngineerOutcome } from './Knowledge'
+import { EngineerOutcome, RelatedHistory } from './Knowledge'
 
 type Ticket = {
   active_wait?: { id: string; kind: 'clarification' | 'confirmation'; question: string; deadline: string } | null
@@ -420,6 +420,7 @@ export function TicketDetail({ session, staff }: { session: Session; staff?: boo
           </>}
         </section>
         {ticket.has_investigation && <Investigation session={session} ticket={ticket} staff={staff} />}
+        {staff && ticket.queue_id && <RelatedHistory key={ticket.id} session={session} ticket={ticket.id} />}
         <Conversation key={ticket.id} ticket={ticket} session={session} staff={staff} />
       </div>
       <div className="ticket-column">

@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.ai_provider import EMBEDDING_FORMAT, ProviderError, SyntheticText
 from app.applicability import Applicability
-from app.evidence import unit_vector
+from app.evidence import EvidenceScope, search, unit_vector
 from app.evidence_ingest import EvidenceDocument, ingest
 from app.knowledge_api import record
 from app.ticket_api import execute
@@ -47,16 +47,18 @@ CHUNK_QUERY = """
 """
 
 
-def claim(engine, table, condition, key):
+def claim(engine, table, condition, key, organization):
     # Identifiers come only from the two fixed worker call sites.
     with engine.begin() as db:
         row = execute(db, f"""
             WITH candidate AS (SELECT {key} FROM {table}
-                WHERE ({condition}) AND due_at<=now() ORDER BY due_at
+                WHERE ({condition}) AND due_at<=now()
+                    AND organization_id=(SELECT id FROM organizations WHERE slug=:organization)
+                ORDER BY due_at
                 FOR UPDATE SKIP LOCKED LIMIT 1)
             UPDATE {table} item SET due_at=now()+interval '2 minutes',lease=:lease
             FROM candidate WHERE item.{key}=candidate.{key} RETURNING item.*
-        """, lease=uuid4()).mappings().one_or_none()
+        """, lease=uuid4(), organization=organization).mappings().one_or_none()
     return row
 
 
@@ -144,24 +146,14 @@ def make_proposal(engine, provider, model, case, snapshot, query_vector):
     category = {"vpn_connectivity": "connectivity", "other_unknown": "unknown"}.get(snapshot["category"], snapshot["category"]) or "unknown"
     title = snapshot["summary"][:180]
     with engine.connect() as db:
-        candidates = execute(db, """SELECT d.source_id,d.version,d.title,
-              (SELECT string_agg(body,E'\n' ORDER BY section_id) FROM
-                (SELECT c.body,c.section_id FROM evidence_chunks c WHERE
-                    c.organization_id=d.organization_id AND c.source_id=d.source_id
-                    AND c.version=d.version ORDER BY c.section_id LIMIT 3) AS chunks) AS body
-            FROM evidence_documents d
-            WHERE d.organization_id=:org AND d.kind='kb' AND d.current AND d.revoked_at IS NULL
-              AND d.policy='self_help' AND d.category=:category
-            ORDER BY
-                (SELECT min(e.embedding <=> CAST(:embedding AS vector(768))) FROM evidence_chunks c
-                     JOIN evidence_embeddings e ON e.chunk_id=c.id AND e.model=:model AND e.format=:format
-                       AND e.content_hash=c.content_hash
-                 WHERE c.organization_id=d.organization_id AND c.source_id=d.source_id AND c.version=d.version)
-                    NULLS LAST, d.source_id
-            LIMIT 5""",
-                org=case["organization_id"], category=category, embedding=query_vector,
-                model=model, format=EMBEDDING_FORMAT).mappings().all()
-    candidates = [dict(row) | {"body": (row.body or "")[:1200]} for row in candidates]
+        requester = execute(db, "SELECT requester_id FROM tickets WHERE id=:ticket",
+                            ticket=case["ticket_id"]).scalar_one()
+        rows = search(db, EvidenceScope(case["organization_id"], requester, "employee"),
+                      snapshot["description"][:2000], embedding=json.loads(query_vector), model=model)
+        candidates = [
+            {"source_id": row.source_id, "version": row.version, "title": row.title, "body": row.body[:1200]}
+            for row in {row.source_id: row for row in reversed(rows) if row.category == category}.values()
+        ]
     data = SyntheticText(json.dumps({"case": snapshot, "articles": candidates}))
     proposal = provider.structured("knowledge_proposal", Proposal, PROPOSAL_INSTRUCTIONS, data, monotonic() + 21)
     target = next((item for item in candidates if item["source_id"] == proposal.target), None)
@@ -240,8 +232,8 @@ def process_case(engine, provider, model, case):
             WHERE event_id=:event""", event=event)
 
 
-def process_knowledge(engine, provider, model, *, learn):
-    draft = claim(engine, "knowledge_drafts", "status='indexing'", "id")
+def process_knowledge(engine, provider, model, *, learn, organization="resolveai-demo"):
+    draft = claim(engine, "knowledge_drafts", "status='indexing'", "id", organization)
     if draft:
         try:
             publish(engine, provider, model, draft)
@@ -252,7 +244,7 @@ def process_knowledge(engine, provider, model, *, learn):
         return
     case = claim(engine, "knowledge_cases",
                  "outcome<>'reopened' AND (indexed_at IS NULL OR (outcome='confirmed' AND NOT proposal_completed))",
-                 "event_id")
+                 "event_id", organization)
     if case:
         try:
             process_case(engine, provider, model, case)

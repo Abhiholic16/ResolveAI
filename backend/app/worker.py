@@ -238,7 +238,8 @@ def main():
                             continue
                         if provider:
                             process_knowledge(engine, provider, settings.gemini_embedding_model,
-                                              learn=settings.synthetic_knowledge_learning_enabled)
+                                              learn=settings.synthetic_knowledge_learning_enabled,
+                                              organization=settings.auth_organization)
             except SQLAlchemyError as error:
                 log("worker_database_unavailable", worker_id=owner, error_type=type(error).__name__)
             stopping.wait(settings.worker_poll_seconds)

@@ -189,3 +189,31 @@ export function Knowledge({ session }: { session: Session }) {
     </>}
   </>
 }
+
+type HistoricalMatch = {
+  id: string; source_id: string; version: number; title: string; body: string
+  payload: { observed_outcome?: string; resolution?: string }
+}
+
+export function RelatedHistory({ session, ticket }: { session: Session; ticket: string }) {
+  const history = useQuery({
+    queryKey: ['knowledge', session.actor.id, ticket, 'history'], enabled: false,
+    queryFn: () => call<{ cases: HistoricalMatch[] }>(session, '/tickets/' + ticket + '/history'),
+  })
+  return <section className="panel knowledge-panel">
+    <h2>Related resolved tickets</h2>
+    <p>Historical reports can inform your investigation. They require independent verification.</p>
+    <button type="button" disabled={history.isFetching} onClick={() => void history.refetch()}>
+      {history.isFetching ? 'Searching…' : 'Search related tickets'}
+    </button>
+    {history.error && <p role="alert">{history.error.message}</p>}
+    {history.data && !history.data.cases.length && <p>No related cases are available in this queue.</p>}
+    {history.data?.cases.map(item => <article key={item.id}>
+      <h3><a href={`/api/v1/tickets/${ticket}/evidence/${encodeURIComponent(item.source_id)}/${item.version}/${item.id}`}>
+        {item.title}</a></h3>
+      <p>{item.body}</p>
+      <p>Recorded outcome <strong>{item.payload.observed_outcome}</strong></p>
+      {item.payload.resolution && <p>{item.payload.resolution}</p>}
+    </article>)}
+  </section>
+}

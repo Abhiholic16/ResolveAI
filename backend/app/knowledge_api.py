@@ -1,11 +1,14 @@
 """Review and confirmation commands for the knowledge lifecycle."""
 import json
+from time import monotonic
 from typing import Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from app.ai_provider import GeminiProvider, ProviderError, SyntheticText
+from app.evidence import EvidenceScope, search
 from app.evidence_ingest import EvidenceDocument, ingest
 from app.ticket_api import authorized, conflict, execute, fail, forbidden, missing, ticket
 
@@ -61,6 +64,38 @@ def confirm_resolution(id: UUID, payload: Confirmation, request: Request):
         return {"outcome": outcome}
 
 
+@router.get("/tickets/{id}/history")
+def related_history(id: UUID, request: Request):
+    with authorized(request) as (db, principal):
+        row = ticket(db, principal, id)
+        if principal.actor.role != "engineer" or not row["queue_id"]:
+            forbidden()
+        query = row["description"][:2000]
+        slug = execute(db, "SELECT slug FROM organizations WHERE id=:org",
+                       org=principal.actor.organization_id).scalar_one()
+    settings = request.app.state.settings
+    embedding = None
+    if (settings.synthetic_knowledge_learning_enabled and settings.gemini_api_key
+            and settings.auth_organization == slug):
+        provider = None
+        try:
+            provider = GeminiProvider(settings)
+            embedding = provider.embed(SyntheticText(query), monotonic() + 5)
+        except ProviderError:
+            pass
+        finally:
+            if provider:
+                provider.close()
+    with authorized(request) as (db, principal):
+        row = ticket(db, principal, id)
+        if principal.actor.role != "engineer" or not row["queue_id"]:
+            forbidden()
+        scope = EvidenceScope(principal.actor.organization_id, principal.actor.id, "staff", row["queue_id"])
+        found = search(db, scope, query, embedding=embedding, model=settings.gemini_embedding_model)
+        return {"mode": "hybrid" if embedding else "lexical",
+                "cases": [dict(item) for item in found if item.kind == "historical"]}
+
+
 @router.get("")
 def workspace(request: Request, query: str = ""):
     with authorized(request) as (db, principal):
@@ -79,7 +114,8 @@ def workspace(request: Request, query: str = ""):
             FROM knowledge_drafts d LEFT JOIN knowledge_cases k ON k.event_id=d.case_event
               LEFT JOIN tickets t ON t.id=k.ticket_id
             WHERE d.organization_id=:org AND d.document->>'title' ILIKE :query
-              AND (d.case_event IS NULL OR t.queue_id=ANY(CAST(:queues AS uuid[])))
+              AND (d.case_event IS NULL OR (k.queue_id=ANY(CAST(:queues AS uuid[]))
+                    AND t.queue_id=ANY(CAST(:queues AS uuid[]))))
             ORDER BY d.created_at DESC LIMIT 100""",
                 **params, queues=[g.queue_id for g in principal.grants
                                                   if principal.actor.role == "engineer"
@@ -98,7 +134,7 @@ def document_for(payload, source_id, version):
             "source_id": source_id, "version": version, "kind": "kb", "policy": "self_help",
             "provenance": "reviewed-article", "queue": None, "problem": None, "outcome": None,
         })
-    except (ValidationError, ValueError):
+    except (ValidationError, ValueError, ProviderError):
         fail(422, "invalid_document", "Check the article content and applicability fields.")
     return document
 
@@ -133,9 +169,11 @@ def review(id: UUID, payload: Review, request: Request):
         if not row:
             missing()
         if row["case_event"]:
-            source_ticket = execute(db, "SELECT ticket_id FROM knowledge_cases WHERE event_id=:event",
-                                    event=row["case_event"]).scalar_one()
-            ticket(db, principal, source_ticket, lock=True)
+            source_case = execute(db, "SELECT ticket_id,queue_id FROM knowledge_cases WHERE event_id=:event",
+                                  event=row["case_event"]).mappings().one()
+            if principal.actor.role != "engineer" or not principal.allows("queue.read", source_case["queue_id"]):
+                missing()
+            ticket(db, principal, source_case["ticket_id"], lock=True)
         if row["revision"] != payload.revision:
             conflict("This draft changed. Reload it before reviewing.")
         valid = row["status"] in {"published", "indexing"} if payload.action == "withdraw" else row["status"] == "draft"
