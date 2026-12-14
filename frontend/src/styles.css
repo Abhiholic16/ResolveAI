@@ -183,3 +183,21 @@ button, .ticket-link, .ticket-filters select { min-height: 2.5rem; }
 .knowledge-editor textarea { font-family: monospace; width: 100%; }
 .knowledge-outcome { margin-top: .75rem; }
 @media (max-width: 900px) { .knowledge-columns, .knowledge-compare { grid-template-columns: minmax(0, 1fr); } }
+
+.knowledge-toolbar { margin-block: 1rem; }
+.knowledge-toolbar input, .knowledge-panel input, .knowledge-panel select, .knowledge-panel textarea {
+  min-width: 0;
+  max-width: 100%;
+  padding: .55rem .7rem;
+  border: 1px solid #aebfb9;
+  border-radius: .45rem;
+  background: #fff;
+  color: #182528;
+  font-size: 1rem;
+}
+.knowledge-panel > label { display: grid; gap: .35rem; }
+.knowledge-toolbar button[aria-pressed="true"], .knowledge-list button[aria-pressed="true"] {
+  background: #e2f4e9;
+  border-color: #579378;
+  color: #153b2c;
+}
