@@ -415,3 +415,52 @@ def test_unfamiliar_vpn_can_collect_facts_without_guidance(investigation, enable
     assert result["state"] == "escalated" and result["guidance"] is None
     assert http.get(url).json()["active_wait"] is None
     assert not provider.calls
+
+@pytest.mark.parametrize("reply, reason", [
+    ("I am on the airport hotspot.", "no_progress"),
+    ("Please escalate this ticket. I am on the airport hotspot.", "human_requested"),
+    ("This is a critical incident.", "impact_unverified"),
+])
+def test_withdrawal_during_clarification_preempts_diagnostic_questions(investigation, reply, reason):
+    http, worker, auth = investigation
+    worker.unfamiliar_service_diagnostics = True
+
+    class DiagnosticProvider(ReviewedProvider):
+        def structured(self, *_):
+            pytest.fail("Mandatory handoff must not call the diagnostic question chooser")
+
+    provider = DiagnosticProvider("suggest")
+    path = submit(http, auth, "Quartz Tunnel shows QT-714 and the connection pauses.")
+    url = TICKETS + path
+    work(worker, provider)
+    wait = http.get(url).json()["active_wait"]
+    assert wait["kind"] == "clarification"
+    with worker.engine.begin() as db:
+        citation = db.execute(text("""
+            SELECT c.id, c.source_id, c.version
+            FROM evidence_chunks c JOIN evidence_documents d USING(organization_id,source_id,version)
+            WHERE c.source_id='quartz-tunnel-guide' AND d.current AND c.payload ? 'applicability'
+        """)).mappings().one()
+        db.execute(text("""
+            UPDATE evidence_documents SET revoked_at=clock_timestamp(), current=false
+            WHERE source_id=:source_id AND version=:version
+        """), dict(citation))
+    assert post(http, path + "/messages", {
+        "body": reply, "audience": "public", "wait_id": wait["id"],
+    }, auth).json()["advanced_wait"]
+    lease = work(worker, provider)
+    assert http.get(url).json()["active_wait"] is None
+    assert http.get(url + "/investigation").json()["guidance"] is None
+    assert http.get(f"{url}/evidence/{citation['source_id']}/{citation['version']}/{citation['id']}").status_code == 404
+    with worker.engine.begin() as db:
+        run = db.execute(text("SELECT state, terminal_reason FROM workflow_runs WHERE id=:run"),
+                         lease.params).one()
+        assert tuple(run) == ("escalated", reason)
+        if reason == "no_progress":
+            assert db.scalar(text("SELECT reason FROM investigation_attempts WHERE run_id=:run"),
+                             lease.params) == "evidence_revoked_before_guidance"
+        db.execute(text("""
+            UPDATE evidence_documents SET revoked_at=NULL, current=true
+            WHERE source_id=:source_id AND version=:version
+        """), dict(citation))
+    assert provider.calls == []

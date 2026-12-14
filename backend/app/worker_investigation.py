@@ -12,7 +12,7 @@ from typing import Literal
 from app.ai_provider import ProviderError, SyntheticText
 from app.applicability import (
     CODE, UNSAFE_CONTEXT, asserted, conflicting_reports, matching_approvals, named_approvals, next_fact_question,
-    reviewed_approvals, service_approvals, service_family, supporting_evidence, tokens,
+    reviewed_approvals, service_approvals, service_family, supporting_evidence, tokens, withdrawn_approvals,
 )
 from app.evidence import Citation, EvidenceScope, read_citation, search
 from app.human_waits import _event, open_wait
@@ -169,6 +169,17 @@ def plan_investigation(reviewed, reports, asked, *, unfamiliar_service_diagnosti
     return category, question, None
 
 
+def withdrawn_while_waiting(db, lease, ticket, reports):
+    if lease.kind != "continuation":
+        return False
+    wait = continuation_wait(db, lease)
+    if wait["kind"] != "clarification" or wait["outcome"] != "reply":
+        return False
+    prior_reports = reports[:-1]
+    withdrawn = withdrawn_approvals(db, requester_scope(ticket), wait["opened_at"])
+    return bool(matching_approvals(named_approvals(withdrawn, prior_reports), prior_reports))
+
+
 def reserve_investigation(store, lease, sequence):
     with store.fenced(lease, lock_policy=True) as db:
         ticket = current_ticket(db, lease)
@@ -213,6 +224,8 @@ def reserve_investigation(store, lease, sequence):
                 if sequence == 2 and category:
                     db.execute(text("UPDATE tickets SET category = coalesce(category, :category) WHERE id = :ticket"),
                                lease.params | {"category": category})
+                if withdrawn_while_waiting(db, lease, ticket, reports):
+                    question, reason = None, "evidence_revoked_before_guidance"
                 if reason in {"no_progress", "report_unverified"} and (
                     store.unfamiliar_service_diagnostics and len(reports) > 1
                     and sequence <= MAX_CLARIFICATIONS + 1
@@ -357,6 +370,8 @@ def investigate(store, lease, provider, embedding_model, sequence):
         if ticket.get("diagnostic_choices") and hasattr(provider, "structured"):
             question = choose_diagnostic(store, lease, provider, ticket)
     with store.fenced(lease, lock_policy=True) as db:
+        if question and withdrawn_while_waiting(db, lease, ticket, ticket["reports"]):
+            question, reason = None, "evidence_revoked_before_guidance"
         if question:
             db.execute(text("DELETE FROM investigation_attempts WHERE run_id=:run"), lease.params)
             record_step(db, lease, investigation_step(sequence), sequence, "clarification", question)
@@ -452,7 +467,10 @@ def finish_investigation(db, lease, error):
         elif lease.kind == "continuation" and continuation_wait(db, lease)["outcome"] == "timeout":
             error = "clarification_expired"
         elif attempt:
-            error = attempt["reason"]
+            # A loss before publication is a no-progress handoff in the established
+            # workflow contract. The attempt retains the specific withdrawal reason.
+            reason = attempt["reason"]
+            error = "no_progress" if reason == "evidence_revoked_before_guidance" else reason
 
     handoff(db, lease, ticket)
     return "escalated", error or "insufficient_evidence"

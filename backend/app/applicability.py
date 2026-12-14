@@ -116,6 +116,21 @@ def reviewed_approvals(db, scope):
         SELECT * FROM ({ELIGIBLE}) eligible
         WHERE kind = 'kb' AND payload ? 'applicability'
     """), vars(scope)).mappings()
+    yield from validated_approvals(rows)
+
+
+def withdrawn_approvals(db, scope, opened_at):
+    # These rows are policy history only. Their content is never retrieved or cited.
+    rows = db.execute(text("""
+        SELECT c.id, c.payload, d.category
+        FROM evidence_documents d JOIN evidence_chunks c USING (organization_id, source_id, version)
+        WHERE d.organization_id=:organization_id AND d.kind='kb' AND d.policy='self_help'
+          AND d.revoked_at>=:opened_at AND c.payload ? 'applicability'
+    """), {"organization_id": scope.organization_id, "opened_at": opened_at}).mappings()
+    yield from validated_approvals(rows)
+
+
+def validated_approvals(rows):
     for row in rows:
         try:
             policy = Applicability.model_validate(row.payload["applicability"])
