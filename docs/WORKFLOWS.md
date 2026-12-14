@@ -74,3 +74,7 @@ There can be at most five clarification waits and one separate confirmation. Int
 This implements the Phase 3 investigation portion of FR-04–09, WF-01/WF-02, AC-05a/b and AC-06a. Phase 4 tools and governed actions remain independent.
 
 For Phase 3 provider validation, send only values that matched the reviewed applicability rules, with their fact types and the risk of the approved employee action. A safe observation can support guidance without proving the cause or fixing the symptom. Provider abstention, missing facts, a category mismatch and a citation mismatch retain separate terminal reasons and still require handoff. An explicit request for human support takes the direct handoff path after the urgent-impact check.
+
+### Opt-in unfamiliar-service diagnostics
+
+`UNFAMILIAR_SERVICE_DIAGNOSTICS_ENABLED=true` enables one additional fact-gathering question after the initial service-identification reply when the current approval check has no named match. The question asks for the displayed error or status and the failure stage. It does not ask for credentials or prescribe a fix. The worker checks current evidence again on the next reply. Urgency, explicit human requests, conflicts and governed procedures retain their existing handoff behavior. The extra question uses the existing clarification and diagnostic-read budgets. The flag defaults to false for the previously evaluated configuration.

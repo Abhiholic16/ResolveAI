@@ -18,6 +18,10 @@ from app.human_waits import _event, open_wait
 
 MAX_CLARIFICATIONS = 5
 MAX_KNOWLEDGE_READS = 6
+UNFAMILIAR_SERVICE_QUESTION = (
+    "What error message or status do you see, and at which step does it appear? "
+    "Leave out passwords, sign-in codes, and personal information."
+)
 URGENT_PHRASES = ("critical incident", "p1 outage", "p2 outage", "company-wide outage")
 HUMAN_REQUEST = re.compile(
     r"(?:^|[.!?;\n]\s*)\s*(?:please (?:escalate|transfer) (?:this|my) (?:ticket|issue)|"
@@ -114,7 +118,7 @@ def urgent_report(ticket, reports):
             or any(asserted(phrase, reports) for phrase in URGENT_PHRASES))
 
 
-def plan_investigation(reviewed, reports, asked):
+def plan_investigation(reviewed, reports, asked, *, unfamiliar_service_diagnostics=False):
     """Use current approved candidates to choose at most one new question."""
     visible = named_approvals(reviewed, reports)
     services = {tokens(policy.service[0]) for _, policy in visible}
@@ -137,6 +141,12 @@ def plan_investigation(reviewed, reports, asked):
         after = [(match.row.id, match.missing) for match in matches]
         # Compare each snapshot against the same current KB version.
         if dict(before) == dict(after):
+            if (
+                unfamiliar_service_diagnostics and not visible and len(reports) == 2
+                and family_question in asked and family_question
+                and UNFAMILIAR_SERVICE_QUESTION not in asked
+            ):
+                return category, UNFAMILIAR_SERVICE_QUESTION, None
             return category, None, "no_progress"
     question = family_question or next_fact_question(matches, asked)
     if not question or question in asked:
@@ -181,7 +191,10 @@ def reserve_investigation(store, lease, sequence):
                     # A pre-upgrade first wait has no persisted question.
                     _, question, _ = plan_investigation(reviewed, reports[:1], set())
                     asked.add(question)
-                category, question, reason = plan_investigation(reviewed, reports, asked)
+                category, question, reason = plan_investigation(
+                    reviewed, reports, asked,
+                    unfamiliar_service_diagnostics=store.unfamiliar_service_diagnostics,
+                )
                 if sequence == 2 and category:
                     db.execute(text("UPDATE tickets SET category = coalesce(category, :category) WHERE id = :ticket"),
                                lease.params | {"category": category})

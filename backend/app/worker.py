@@ -204,7 +204,10 @@ def main():
     logging.getLogger("alembic.runtime.migration").setLevel(logging.WARNING)
     settings = Settings()
     engine = make_engine(settings)
-    store = WorkerStore(engine, demo_clarification=settings.demo_clarification_enabled)
+    store = WorkerStore(
+        engine, demo_clarification=settings.demo_clarification_enabled,
+        unfamiliar_service_diagnostics=settings.unfamiliar_service_diagnostics_enabled,
+    )
     provider = GeminiProvider(settings) if settings.gemini_api_key else None
     readiness = DatabaseReadiness(engine)
     stopping = Event()

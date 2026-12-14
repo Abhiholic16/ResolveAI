@@ -384,3 +384,34 @@ def test_second_question_recovers_after_lease_loss_and_rejects_old_reply(investi
     with worker.engine.connect() as db:
         assert db.scalar(text("SELECT diagnostic_reads FROM workflow_runs WHERE id = :run"), lost.params) == 2
         assert db.scalar(text("SELECT count(*) FROM human_waits WHERE run_id = :run"), lost.params) == 2
+
+@pytest.mark.parametrize("enabled, service_reply, asks_for_error", [
+    (False, "I use Example Remote Access.", False),
+    (True, "I use Example Remote Access.", True),
+    (True, "Please transfer this ticket. I use Example Remote Access.", False),
+])
+def test_unfamiliar_vpn_can_collect_facts_without_guidance(investigation, enabled, service_reply, asks_for_error):
+    http, worker, auth = investigation
+    worker.unfamiliar_service_diagnostics = enabled
+    provider = ReviewedProvider("suggest")
+    path = submit(http, auth, "The VPN client will not connect.")
+    url = TICKETS + path
+    work(worker, provider)
+    wait = http.get(url).json()["active_wait"]
+    assert wait["question"] == "Which VPN client or service is affected?"
+    assert post(http, path + "/messages", {
+        "body": service_reply, "audience": "public", "wait_id": wait["id"],
+    }, auth).json()["advanced_wait"]
+    work(worker, provider)
+    if asks_for_error:
+        diagnostic = http.get(url).json()["active_wait"]
+        assert diagnostic["kind"] == "clarification" and diagnostic["id"] != wait["id"]
+        assert "at which step" in diagnostic["question"]
+        assert post(http, path + "/messages", {
+            "body": "It reports EX-727 before sign-in.", "audience": "public", "wait_id": diagnostic["id"],
+        }, auth).json()["advanced_wait"]
+        work(worker, provider)
+    result = http.get(url + "/investigation").json()
+    assert result["state"] == "escalated" and result["guidance"] is None
+    assert http.get(url).json()["active_wait"] is None
+    assert not provider.calls
