@@ -23,6 +23,7 @@ class Settings(BaseSettings):
 
     phase3_investigation_enabled: bool = False
     unfamiliar_service_diagnostics_enabled: bool = False
+    synthetic_knowledge_learning_enabled: bool = False
     worker_paused: bool = False
     demo_clarification_enabled: bool = False
     worker_poll_seconds: float = Field(default=2, ge=0.1, le=10)

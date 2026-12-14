@@ -2,10 +2,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import type { Session } from './session'
+import { EngineerOutcome } from './Knowledge'
 
 type Ticket = {
   active_wait?: { id: string; kind: 'clarification' | 'confirmation'; question: string; deadline: string } | null
   has_investigation?: boolean
+  engineer_outcome?: string
   engineer_suggestion_wait?: { id: string; deadline: string } | null
   id: string; reference: string; summary: string; description: string; status: string
   row_version: number; updated_at: string; reported_impact: string; public_outcome: string | null
@@ -412,7 +414,10 @@ export function TicketDetail({ session, staff }: { session: Session; staff?: boo
           {staff && ticket.queue_id && <p>Queue <strong>{grants.find(g => g.queue_id === ticket.queue_id)?.queue_name ??
             session.grants.find(g => g.queue_id === ticket.queue_id)?.queue_name}</strong></p>}
           {ticket.category && <p>Category <strong>{categories[ticket.category as keyof typeof categories]}</strong></p>}
-          {ticket.public_outcome && <><h3>Resolution</h3><p className="ticket-body">{ticket.public_outcome}</p></>}
+          {ticket.public_outcome && <><h3>Resolution</h3><p className="ticket-body">{ticket.public_outcome}</p>
+            {ticket.engineer_outcome && <EngineerOutcome session={session} ticket={ticket.id}
+              version={ticket.row_version} outcome={ticket.engineer_outcome} staff={staff} />}
+          </>}
         </section>
         {ticket.has_investigation && <Investigation session={session} ticket={ticket} staff={staff} />}
         <Conversation key={ticket.id} ticket={ticket} session={session} staff={staff} />
@@ -436,8 +441,13 @@ export function TicketDetail({ session, staff }: { session: Session; staff?: boo
         </TicketAction>}
         {['resolve', 'close', 'cancel', 'reopen'].filter(action).map(name => <TicketAction key={name}
           title={label(name) + ' ticket'} path="/transitions" ticket={ticket} session={session} confirm
-          payload={data => ({ action: name, ...(name === 'resolve' ? { outcome: data.get('outcome') } : {}) })}>
-          {name === 'resolve' && <label>Public resolution<textarea name="outcome" required maxLength={8000} /></label>}
+          payload={data => ({ action: name, ...(name === 'resolve' ? {
+            outcome: data.get('outcome'), verified_root_cause: data.get('root_cause') || null,
+          } : {}) })}>
+          {name === 'resolve' && <>
+            <label>Public resolution<textarea name="outcome" required maxLength={8000} /></label>
+            <label>Verified root cause (optional)<textarea name="root_cause" maxLength={8000} /></label>
+          </>}
         </TicketAction>)}
       </div>
     </div>

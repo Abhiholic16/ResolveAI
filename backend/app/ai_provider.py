@@ -144,6 +144,22 @@ class GeminiProvider:
             lambda response: Decision.model_validate_json(response.text or ""),
         )
 
+    def structured(self, operation, schema, instruction, data: SyntheticText, deadline: float):
+        model = self.settings.gemini_generation_model
+        return self._call(
+            operation, model, deadline,
+            lambda options: self.client.models.generate_content(
+                model=model, contents=json.dumps({"untrusted_data": data.value}),
+                config=types.GenerateContentConfig(
+                    http_options=options, response_mime_type="application/json",
+                    response_json_schema=schema.model_json_schema(), max_output_tokens=2500,
+                    system_instruction=instruction,
+                    automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+                ),
+            ),
+            lambda response: schema.model_validate_json(response.text or ""),
+        )
+
     def embed(self, data: SyntheticText, deadline: float, *, title: str | None = None) -> list[float]:
         model = self.settings.gemini_embedding_model
         dimensions = self.settings.gemini_embedding_dimensions

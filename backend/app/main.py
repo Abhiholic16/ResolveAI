@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.knowledge_api import router as knowledge_router
 from app.database import DatabaseReadiness, make_engine
 from app.settings import Settings
 from app.ticket_api import operations, router as ticket_router
@@ -43,6 +44,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(router)
     app.include_router(ticket_router)
     app.include_router(operations)
+    app.include_router(knowledge_router)
 
     @app.exception_handler(AuthError)
     async def auth_error(request: Request, error: AuthError) -> JSONResponse:

@@ -78,6 +78,7 @@ class Assignment(Versioned):
 class Transition(Versioned):
     action: Literal["resolve", "close", "cancel", "reopen"]
     outcome: Body | None = None
+    verified_root_cause: Body | None = None
 
 
 class TicketFilters(Payload):
@@ -337,6 +338,8 @@ def detail(id: UUID, request: Request):
         row = ticket(db, principal, id)
         return project(db, row, principal) | {
             "has_investigation": bool(visible_investigation_run(db, row)),
+            "engineer_outcome": execute(db, """SELECT c.outcome FROM knowledge_cases c JOIN domain_events e ON e.id=c.event_id
+                WHERE c.ticket_id=:id ORDER BY e.row_version DESC LIMIT 1""", id=id).scalar(),
         }
 
 
@@ -685,6 +688,8 @@ def mutate(request, id, payload, key, operation):
             conflict("The ticket changed. Refresh and review the latest version.")
         if operation not in actions(row, principal):
             conflict("This action is unavailable in the current ticket state.")
+        if operation != "resolve" and getattr(payload, "verified_root_cause", None):
+            fail(422, "invalid_outcome", "Only a resolution can include a verified root cause.")
         changes = {"status": row["status"]}
         if operation == "assign":
             if payload.assignee_id and not execute(db, """SELECT 1 FROM users u JOIN grants g
@@ -730,6 +735,17 @@ def mutate(request, id, payload, key, operation):
         if operation == "resolve":
             execute(db, "INSERT INTO ticket_outcomes (event_id, outcome) VALUES (:event, :outcome)",
                     event=event, outcome=payload.outcome)
+            if updated["queue_id"] is not None:
+                execute(db, """INSERT INTO knowledge_cases
+                    (event_id,organization_id,ticket_id,queue_id,verified_root_cause)
+                    VALUES (:event,:org,:ticket,:queue,:root)""", event=event, org=command["org"],
+                    ticket=id, queue=updated["queue_id"], root=payload.verified_root_cause)
+        if operation == "reopen":
+            execute(db, "UPDATE knowledge_cases SET outcome='reopened', lease=NULL WHERE ticket_id=:ticket",
+                    ticket=id)
+            execute(db, """UPDATE evidence_documents SET current=false, revoked_at=now()
+                WHERE organization_id=:org AND source_id=:source AND revoked_at IS NULL""",
+                    org=command["org"], source=f"case-{id.hex}")
         remember(db, command, id, id)
         return project(db, updated, principal)
 

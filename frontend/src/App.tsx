@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type Reac
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { SessionError, sessionRequest, type Session } from './session'
 import { useReadiness } from './status'
+import { Knowledge } from './Knowledge'
 import { TicketCreate, TicketDetail, TicketList } from './Tickets'
 
 const sessionKey = ['session']
@@ -12,6 +13,7 @@ const navigation = [
   { to: '/tickets', label: 'My tickets', icon: Ticket },
   { to: '/queues', label: 'Support queues', icon: Layers },
   { to: '/approvals', label: 'Approval review', icon: ClipboardCheck },
+  { to: '/knowledge', label: 'Knowledge', icon: ClipboardCheck },
   { to: '/operations', label: 'Operations', icon: ShieldCheck },
   { to: '/status', label: 'System status', icon: Activity },
 ]
@@ -23,6 +25,7 @@ function canOpen(path: string, session: Session) {
     case '/tickets': return session.actor.role === 'employee'
     case '/queues': return session.actor.role === 'engineer' && (has('queue.read') || has('ticket.backlog'))
     case '/approvals': return has('approval.review')
+    case '/knowledge': return session.actor.role !== 'employee' && has('knowledge.review')
     case '/operations': return has('operations.read')
     default: return true
   }
@@ -258,6 +261,7 @@ export function App() {
               <Route path="/queues" element={guarded("/queues", <TicketList key={signature} session={session} staff />)} />
               <Route path="/queues/:id" element={guarded("/queues", <TicketDetail key={signature + path} session={session} staff />)} />
               <Route path="/approvals" element={guarded("/approvals", <ScopePage session={session} kind="approvals" />)} />
+              <Route path="/knowledge" element={guarded("/knowledge", <Knowledge key={signature} session={session} />)} />
               <Route path="/operations" element={guarded("/operations", <><h1>Operations</h1><ServiceStatus />
                 <p className="availability">Audit views and job diagnostics will be available in a later phase.</p></>)} />
             </>}

@@ -169,3 +169,17 @@ button, .ticket-link, .ticket-filters select { min-height: 2.5rem; }
   .topbar, .account { flex-wrap: wrap; }
   .ticket-filters label { flex: 1 1 9rem; min-width: 0; }
 }
+
+.knowledge-intro, .knowledge-toolbar, .knowledge-actions { display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; }
+.knowledge-intro, .knowledge-toolbar { justify-content: space-between; }
+.knowledge-columns, .knowledge-compare { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+.knowledge-compare { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.panel.knowledge-panel, .knowledge-editor { display: grid; gap: 1rem; min-width: 0; align-content: start; }
+.knowledge-list { list-style: none; display: grid; gap: .5rem; padding: 0; }
+.knowledge-list button { width: 100%; text-align: left; }
+.knowledge-list small { display: block; }
+.knowledge-panel p { overflow-wrap: anywhere; white-space: pre-wrap; }
+.knowledge-editor label, .knowledge-toolbar label { display: grid; gap: .35rem; }
+.knowledge-editor textarea { font-family: monospace; width: 100%; }
+.knowledge-outcome { margin-top: .75rem; }
+@media (max-width: 900px) { .knowledge-columns, .knowledge-compare { grid-template-columns: minmax(0, 1fr); } }

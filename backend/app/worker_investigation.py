@@ -6,10 +6,12 @@ from time import monotonic
 from uuid import uuid5
 
 from sqlalchemy import text
+from pydantic import BaseModel, ConfigDict
+from typing import Literal
 
 from app.ai_provider import ProviderError, SyntheticText
 from app.applicability import (
-    asserted, conflicting_reports, matching_approvals, named_approvals, next_fact_question,
+    CODE, UNSAFE_CONTEXT, asserted, conflicting_reports, matching_approvals, named_approvals, next_fact_question,
     reviewed_approvals, service_approvals, service_family, supporting_evidence, tokens,
 )
 from app.evidence import Citation, EvidenceScope, read_citation, search
@@ -28,6 +30,19 @@ HUMAN_REQUEST = re.compile(
     r"(?:i (?:want|need|would like) to|can i|please let me) (?:speak|talk) to "
     r"(?:a )?(?:human|person|support engineer))\b", re.I,
 )
+
+
+DIAGNOSTIC_QUESTIONS = {
+    "failure": UNFAMILIAR_SERVICE_QUESTION,
+    "history": "Did this work before? If so, when did you first notice the problem?",
+    "change": "Did anything change shortly before the problem started?",
+    "scope": "Are other employees seeing the same issue, as far as you know?",
+}
+
+
+class DiagnosticChoice(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    question: Literal["failure", "history", "change", "scope", "handoff"]
 
 
 CATEGORY_ROUTES = {
@@ -198,6 +213,16 @@ def reserve_investigation(store, lease, sequence):
                 if sequence == 2 and category:
                     db.execute(text("UPDATE tickets SET category = coalesce(category, :category) WHERE id = :ticket"),
                                lease.params | {"category": category})
+                if reason in {"no_progress", "report_unverified"} and (
+                    store.unfamiliar_service_diagnostics and len(reports) > 1
+                    and sequence <= MAX_CLARIFICATIONS + 1
+                    and not named_approvals(reviewed, reports)
+                    and not UNSAFE_CONTEXT.search(" ".join(reports))
+                ):
+                    # Only fixed question choices and presence flags can cross the provider boundary.
+                    ticket = dict(ticket, diagnostic_choices=[
+                        key for key, prompt in DIAGNOSTIC_QUESTIONS.items() if prompt not in asked
+                    ])
                 if question and sequence <= MAX_CLARIFICATIONS + 1:
                     record_step(db, lease, investigation_step(sequence), sequence, "clarification", question)
                     return ticket, "committed"
@@ -289,14 +314,53 @@ def approval_still_current(db, scope, citation, reports):
             and supporting_evidence(db, scope, matches[0].row) is not None)
 
 
+def choose_diagnostic(store, lease, provider, ticket):
+    with store.fenced(lease, lock_policy=True) as db:
+        reserved = db.scalar(text("""
+            UPDATE workflow_runs SET decision_calls = decision_calls + 1
+            WHERE id=:run AND decision_calls<6 RETURNING decision_calls
+        """), lease.params)
+    if reserved is None:
+        return None
+    report = " ".join(ticket["reports"])
+    facts = {
+        "available_questions": ticket["diagnostic_choices"],
+        "has_error_code": bool(CODE.search(report)),
+        "mentions_failure_stage": bool(re.search(r"\b(before|after|during|when)\b", report, re.I)),
+        "mentions_prior_success": bool(re.search(r"\b(previously|used to|worked before)\b", report, re.I)),
+        "mentions_other_people": bool(re.search(r"\b(coworkers?|colleagues?|others)\b", report, re.I)),
+        "mentions_recent_change": bool(re.search(r"\b(changed|updated|installed)\b", report, re.I)),
+        "clarification_replies": len(ticket["reports"]) - 1,
+    }
+    try:
+        answer = provider.structured(
+            "diagnostic_question", DiagnosticChoice,
+            "Choose one available diagnostic question only if its answer would help staff "
+            "investigate a low-impact unsupported service. Ask about a missing fact only. "
+            "After two diagnostic replies prefer handoff unless a significant fact is missing. "
+            "Never suggest a solution. Return handoff when further questions would not help.",
+            SyntheticText(json.dumps(facts)), monotonic() + min(21, float(store.budget_remaining(lease))),
+        )
+    except ProviderError:
+        return None
+    return DIAGNOSTIC_QUESTIONS[answer.question] if answer.question in ticket["diagnostic_choices"] else None
+
+
 def investigate(store, lease, provider, embedding_model, sequence):
     ticket, reserved = reserve_investigation(store, lease, sequence)
     if reserved == "committed":
         return sequence
     citation, reason, confidence = None, "provider_interrupted", None
+    question = None
     if reserved == "reserved":
         citation, reason, confidence = approved_candidate(store, lease, ticket, provider, embedding_model)
+        if ticket.get("diagnostic_choices") and hasattr(provider, "structured"):
+            question = choose_diagnostic(store, lease, provider, ticket)
     with store.fenced(lease, lock_policy=True) as db:
+        if question:
+            db.execute(text("DELETE FROM investigation_attempts WHERE run_id=:run"), lease.params)
+            record_step(db, lease, investigation_step(sequence), sequence, "clarification", question)
+            return sequence
         if citation is not None and not approval_still_current(
             db, requester_scope(ticket), citation, investigation_reports(db, ticket, lease.run),
         ):

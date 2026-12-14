@@ -18,6 +18,7 @@ from app.ai_provider import GeminiProvider
 from app.database import DatabaseReadiness, make_engine
 from app.human_waits import QUESTION, expire_due
 from app.settings import Settings
+from app.knowledge_worker import process_knowledge
 from app.worker_checkpoint import FencedSaver
 from app.worker_investigation import confirm, continuation_wait, investigate
 from app.worker_store import BudgetExceeded, InvalidProjection, Lease, LeaseLost, WorkerStore
@@ -235,6 +236,9 @@ def main():
                         if lease:
                             process(store, lease, provider, settings.gemini_embedding_model)
                             continue
+                        if provider:
+                            process_knowledge(engine, provider, settings.gemini_embedding_model,
+                                              learn=settings.synthetic_knowledge_learning_enabled)
             except SQLAlchemyError as error:
                 log("worker_database_unavailable", worker_id=owner, error_type=type(error).__name__)
             stopping.wait(settings.worker_poll_seconds)

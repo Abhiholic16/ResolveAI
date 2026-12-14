@@ -50,7 +50,7 @@ class EvidenceDocument(BaseModel):
     category: Category
     kind: Literal["kb", "historical"]
     policy: Literal["self_help", "staff_reference", "blocked"]
-    provenance: Literal["reviewed-fictional"]
+    provenance: Literal["reviewed-fictional", "ticket-history", "reviewed-article"]
     queue: Identifier | None = None
     sections: list[Section] = Field(default_factory=list, max_length=40)
     problem: Body | None = None
@@ -146,7 +146,7 @@ def approval_contents(metadata):
     return metadata
 
 
-def ingest(connection: Connection, organization: str, documents: list[EvidenceDocument]) -> int:
+def ingest(connection: Connection, organization: str, documents: list[EvidenceDocument], *, activate=True) -> int:
     organization_id = connection.execute(text(
         "SELECT id FROM organizations WHERE slug=:slug FOR UPDATE"
     ), {"slug": organization}).scalar_one()
@@ -182,7 +182,7 @@ def ingest(connection: Connection, organization: str, documents: list[EvidenceDo
             SELECT max(version) FROM evidence_documents
             WHERE organization_id=:organization_id AND source_id=:source_id
         """), scope)
-        current = highest is None or document.version > highest
+        current = activate and (highest is None or document.version > highest)
         if current:
             connection.execute(text("""
                 UPDATE evidence_documents SET current=false
