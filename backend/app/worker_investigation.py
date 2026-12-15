@@ -382,10 +382,15 @@ def classify_synthetic_intake(store, lease, provider):
             db.execute(text("UPDATE tickets SET category=coalesce(category,:category) WHERE id=:ticket"),
                        lease.params | {"category": fallback})
 
+    # The Gemini endpoint rejects transport deadlines shorter than ten seconds.
+    # Fall back locally when the remaining workflow budget cannot accommodate one.
+    budget = float(store.budget_remaining(lease))
+    if budget < 10.5:
+        return
     try:
         decision = provider.structured(
             "semantic_intake", SemanticIntake, SEMANTIC_INTAKE_PROMPT, payload,
-            monotonic() + min(3.5, float(store.budget_remaining(lease))),
+            monotonic() + 10.5,
         )
     except ProviderError:
         return

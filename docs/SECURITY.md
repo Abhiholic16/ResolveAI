@@ -63,7 +63,7 @@ The worker evaluates reported facts locally before making provider requests. It 
 
 The worker's synthetic semantic intake flag defaults to off. Enable it only in an isolated deployment using fictional reports. The worker also checks the seeded `resolveai-demo` organization, skips local urgent or explicit human requests, and screens for common secrets and prompt-injection markers before transmitting a report. Those screens do not establish that a report is safe to transmit in production.
 
-Gemini returns only a category and handling intent. An intake result cannot authorize access, publish guidance, or resolve a ticket. A human intent can only trigger the existing authorized handover. Provider failure retains the local classification and existing evidence and escalation checks. The worker reserves at most one semantic intake decision per workflow, counts it against the existing provider budget, and caps the call deadline at 3.5 seconds.
+Gemini returns only a category and handling intent. An intake result cannot authorize access, publish guidance, or resolve a ticket. A human intent can only trigger the existing authorized handover. Provider failure retains the local classification and existing evidence and escalation checks. The worker reserves at most one semantic intake decision per workflow, counts it against the existing provider budget, and caps the call deadline at 10.5 seconds.
 
 ## Phase 3 engineer suggestion controls
 
