@@ -11,7 +11,7 @@ from app.intake_classification import domain_from_report, intake_category
     ("The wall display shows code Q-142. I can't tell who owns it.", None),
     ("I saw an error this morning.", None),
     ("Both the VPN and the email system are down. Please transfer this ticket.", None),
-    ("This is not a VPN issue. My shared calendar is empty.", "email_collaboration"),
+    ("This is not VPN traffic. My shared calendar is empty.", "email_collaboration"),
 ])
 def test_local_domain_terms(report, expected):
     assert domain_from_report(report) == expected
