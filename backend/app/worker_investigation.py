@@ -16,7 +16,9 @@ from app.applicability import (
 )
 from app.evidence import Citation, EvidenceScope, read_citation, search
 from app.human_waits import _event, open_wait
-from app.intake_classification import CATEGORY_ROUTES, intake_category
+from app.intake_classification import (
+    CATEGORY_ROUTES, SEMANTIC_INTAKE_PROMPT, SemanticIntake, intake_category, requests_human,
+)
 
 
 MAX_CLARIFICATIONS = 5
@@ -26,13 +28,6 @@ UNFAMILIAR_SERVICE_QUESTION = (
     "Leave out passwords, sign-in codes, and personal information."
 )
 URGENT_PHRASES = ("critical incident", "p1 outage", "p2 outage", "company-wide outage")
-HUMAN_REQUEST = re.compile(
-    r"(?:^|[.!?;\n]\s*)\s*(?:please (?:escalate|transfer) (?:this|my) (?:ticket|issue)|"
-    r"(?:i (?:want|need|would like) to|can i|please let me) (?:speak|talk) to "
-    r"(?:a )?(?:human|person|support engineer))\b", re.I,
-)
-
-
 DIAGNOSTIC_QUESTIONS = {
     "failure": UNFAMILIAR_SERVICE_QUESTION,
     "history": "Did this work before? If so, when did you first notice the problem?",
@@ -185,7 +180,10 @@ def reserve_investigation(store, lease, sequence):
             return ticket, "committed"
 
         reports = investigation_reports(db, ticket, lease.run)
-        if sequence == 2 and ticket["category"] is None:
+        semantic = db.execute(text("""
+            SELECT semantic_intake_attempted, semantic_human_requested FROM workflow_runs WHERE id=:run
+        """), lease.params).one()
+        if sequence == 2 and ticket["category"] is None and not semantic.semantic_intake_attempted:
             category = intake_category(db, requester_scope(ticket), ticket["description"])
             if category:
                 db.execute(text("UPDATE tickets SET category=:category WHERE id=:ticket"),
@@ -195,7 +193,7 @@ def reserve_investigation(store, lease, sequence):
             reason = "impact_unverified"
             db.execute(text("UPDATE tickets SET urgent_review = true WHERE id = :ticket AND NOT urgent_review"),
                        lease.params)
-        elif any(HUMAN_REQUEST.search(report) for report in reports):
+        elif semantic.semantic_human_requested or any(requests_human(report) for report in reports):
             reason = "human_requested"
         elif not reports:
             reason = "report_unverified"
@@ -354,7 +352,54 @@ def choose_diagnostic(store, lease, provider, ticket):
     return DIAGNOSTIC_QUESTIONS[answer.question] if answer.question in ticket["diagnostic_choices"] else None
 
 
+def classify_synthetic_intake(store, lease, provider):
+    # The synthetic-only flag keeps raw employee reports outside the normal
+    # provider boundary. Mandatory local escalation never waits for Gemini.
+    if not store.synthetic_semantic_intake or not hasattr(provider, "structured"):
+        return
+    with store.fenced(lease, lock_policy=True) as db:
+        ticket = current_ticket(db, lease)
+        report = ticket["description"]
+        if (urgent_report(ticket, [report]) or requests_human(report) or UNSAFE_CONTEXT.search(report)
+                or store.watermark(db, lease) >= 2):
+            return
+        if db.scalar(text("SELECT slug FROM organizations WHERE id=:org"),
+                     {"org": ticket["organization_id"]}) != "resolveai-demo":
+            return
+        try:
+            payload = SyntheticText(json.dumps({"report": report}))
+        except ProviderError:
+            return
+        reserved = db.scalar(text("""
+            UPDATE workflow_runs SET semantic_intake_attempted=true, decision_calls=decision_calls+1
+            WHERE id=:run AND NOT semantic_intake_attempted AND decision_calls<6
+            RETURNING semantic_intake_attempted
+        """), lease.params)
+        if not reserved:
+            return
+        fallback = intake_category(db, requester_scope(ticket), report)
+        if fallback:
+            db.execute(text("UPDATE tickets SET category=coalesce(category,:category) WHERE id=:ticket"),
+                       lease.params | {"category": fallback})
+
+    try:
+        decision = provider.structured(
+            "semantic_intake", SemanticIntake, SEMANTIC_INTAKE_PROMPT, payload,
+            monotonic() + min(3.5, float(store.budget_remaining(lease))),
+        )
+    except ProviderError:
+        return
+    with store.fenced(lease, lock_policy=True) as db:
+        db.execute(text("""
+            UPDATE workflow_runs SET semantic_human_requested=:human WHERE id=:run
+        """), lease.params | {"human": decision.employee_intent == "human_handoff"})
+        db.execute(text("UPDATE tickets SET category=:category WHERE id=:ticket"),
+                   lease.params | {"category": None if decision.category == "other_unknown" else decision.category})
+
+
 def investigate(store, lease, provider, embedding_model, sequence):
+    if sequence == 2:
+        classify_synthetic_intake(store, lease, provider)
     ticket, reserved = reserve_investigation(store, lease, sequence)
     if reserved == "committed":
         return sequence

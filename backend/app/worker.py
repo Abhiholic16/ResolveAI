@@ -208,6 +208,7 @@ def main():
     store = WorkerStore(
         engine, demo_clarification=settings.demo_clarification_enabled,
         unfamiliar_service_diagnostics=settings.unfamiliar_service_diagnostics_enabled,
+        synthetic_semantic_intake=settings.synthetic_semantic_intake_enabled,
     )
     provider = GeminiProvider(settings) if settings.gemini_api_key else None
     readiness = DatabaseReadiness(engine)

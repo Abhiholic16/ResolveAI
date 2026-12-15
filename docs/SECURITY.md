@@ -59,6 +59,12 @@ Recheck eligibility at retrieval, before generation and publication, and on ever
 
 The worker evaluates reported facts locally before making provider requests. It sends only reviewed public terms and a currently authorized employee procedure. Free-form employee reports and internal engineer suggestions remain in PostgreSQL. Retrieved prose is data. The model's rationale and missing-fact text are never used as guidance. Worker publication and confirmation serialize with document policy updates under the organization lock and revalidate the exact cited dependency. Every artifact and citation read checks current scope independently. The original contract for separate engineer evidence continues to apply.
 
+### Synthetic semantic intake
+
+The worker's synthetic semantic intake flag defaults to off. Enable it only in an isolated deployment using fictional reports. The worker also checks the seeded `resolveai-demo` organization, skips local urgent or explicit human requests, and screens for common secrets and prompt-injection markers before transmitting a report. Those screens do not establish that a report is safe to transmit in production.
+
+Gemini returns only a category and handling intent. An intake result cannot authorize access, publish guidance, or resolve a ticket. A human intent can only trigger the existing authorized handover. Provider failure retains the local classification and existing evidence and escalation checks. The worker reserves at most one semantic intake decision per workflow, counts it against the existing provider budget, and caps the call deadline at 3.5 seconds.
+
 ## Phase 3 engineer suggestion controls
 
 A suggestion uses the scoped ticket write path with CSRF, idempotency, current queue membership and a matching clarification wait. The worker rechecks the suggestion author's active role and queue grant when reserving the continuation. Only the canonical reviewed fictional input can reach Gemini. Internal notes and raw model rationale stay out of employee responses. The staff investigation view rereads current citations and restricts historical matches to the engineer's current ticket queue.

@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     gemini_embedding_dimensions: int = Field(default=768, ge=768, le=768)
 
     phase3_investigation_enabled: bool = False
+    synthetic_semantic_intake_enabled: bool = False
     unfamiliar_service_diagnostics_enabled: bool = False
     synthetic_knowledge_learning_enabled: bool = False
     worker_paused: bool = False

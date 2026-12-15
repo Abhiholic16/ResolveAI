@@ -46,12 +46,14 @@ class WorkerStore:
     def __init__(
         self, engine: Engine, lease_seconds: int = 30, max_attempts: int = 3, *,
         demo_clarification: bool = False, unfamiliar_service_diagnostics: bool = False,
+        synthetic_semantic_intake: bool = False,
     ):
         self.engine = engine
         self.lease_seconds = lease_seconds
         self.max_attempts = max_attempts
         self.demo_clarification = demo_clarification
         self.unfamiliar_service_diagnostics = unfamiliar_service_diagnostics
+        self.synthetic_semantic_intake = synthetic_semantic_intake
 
     def claim(self, owner: str) -> Lease | None:
         with self.engine.begin() as db:
