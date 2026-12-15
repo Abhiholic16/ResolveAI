@@ -16,6 +16,7 @@ from app.applicability import (
 )
 from app.evidence import Citation, EvidenceScope, read_citation, search
 from app.human_waits import _event, open_wait
+from app.intake_classification import CATEGORY_ROUTES, intake_category
 
 
 MAX_CLARIFICATIONS = 5
@@ -43,14 +44,6 @@ DIAGNOSTIC_QUESTIONS = {
 class DiagnosticChoice(BaseModel):
     model_config = ConfigDict(extra="forbid")
     question: Literal["failure", "history", "change", "scope", "handoff"]
-
-
-CATEGORY_ROUTES = {
-    "connectivity": ("vpn_connectivity", "connectivity"),
-    "identity_access": ("identity_access", "identity"),
-    "email_collaboration": ("email_collaboration", "collaboration"),
-    "software_apps": ("software_apps", "applications"),
-}
 
 
 def requester_scope(ticket):
@@ -192,6 +185,11 @@ def reserve_investigation(store, lease, sequence):
             return ticket, "committed"
 
         reports = investigation_reports(db, ticket, lease.run)
+        if sequence == 2 and ticket["category"] is None:
+            category = intake_category(db, requester_scope(ticket), ticket["description"])
+            if category:
+                db.execute(text("UPDATE tickets SET category=:category WHERE id=:ticket"),
+                           lease.params | {"category": category})
         reason = None
         if urgent_report(ticket, reports):
             reason = "impact_unverified"
@@ -217,13 +215,10 @@ def reserve_investigation(store, lease, sequence):
                     # A pre-upgrade first wait has no persisted question.
                     _, question, _ = plan_investigation(reviewed, reports[:1], set())
                     asked.add(question)
-                category, question, reason = plan_investigation(
+                _, question, reason = plan_investigation(
                     reviewed, reports, asked,
                     unfamiliar_service_diagnostics=store.unfamiliar_service_diagnostics,
                 )
-                if sequence == 2 and category:
-                    db.execute(text("UPDATE tickets SET category = coalesce(category, :category) WHERE id = :ticket"),
-                               lease.params | {"category": category})
                 if withdrawn_while_waiting(db, lease, ticket, reports):
                     question, reason = None, "evidence_revoked_before_guidance"
                 if reason in {"no_progress", "report_unverified"} and (
