@@ -419,6 +419,25 @@ def investigation_detail(id: UUID, request: Request):
             return result
 
         actor = principal.actor
+        classification = execute(db, "SELECT classification_log FROM workflow_runs WHERE id=:run",
+                                 run=run["id"]).scalar_one()
+        for entry in classification:
+            candidates = entry.pop("matches", [])
+            if candidates and row["queue_id"] and principal.allows("queue.read", row["queue_id"]):
+                entry["references"] = list(execute(db, """
+                    SELECT t.reference FROM tickets t JOIN knowledge_cases k ON k.ticket_id=t.id
+                    JOIN evidence_documents d ON d.organization_id=t.organization_id
+                      AND d.source_id='case-' || replace(t.id::text,'-','') AND d.current
+                      AND d.revoked_at IS NULL AND d.queue_id=t.queue_id
+                    WHERE t.organization_id=:org AND t.queue_id=:queue AND k.outcome='confirmed'
+                      AND t.status IN ('resolved','closed') AND t.reference=ANY(:refs)
+                """, org=actor.organization_id, queue=row["queue_id"],
+                    refs=[m["reference"] for m in candidates]).scalars())
+        overrides = execute(db, """SELECT v.category,b.reason FROM domain_events a JOIN audit_events b ON b.event_id=a.id
+            JOIN triage_decisions v ON v.event_id=a.id WHERE a.ticket_id=:ticket
+            ORDER BY a.row_version""", ticket=id).mappings()
+        classification.extend(dict(category=o.category, reason=o.reason, confidence="Engineer verified")
+                              for o in overrides)
         matches = []
         if run["state"] == "escalated" and row["queue_id"] is not None:
             scope = EvidenceScope(actor.organization_id, actor.id, "staff", row["queue_id"])
@@ -428,7 +447,7 @@ def investigation_detail(id: UUID, request: Request):
             "state": run["state"], "reason": run["terminal_reason"],
             "handoff": investigation_handoff(db, row, run) if run["state"] == "escalated" else None,
             "decision_calls": run["decision_calls"], "diagnostic_reads": run["diagnostic_reads"],
-            "matches": matches,
+            "matches": matches, "classification": classification,
         }
 
 

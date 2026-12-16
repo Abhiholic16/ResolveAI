@@ -28,3 +28,18 @@ def test_known_domain_does_not_require_an_applicable_or_unique_procedure(monkeyp
     ]
     monkeypatch.setattr(intake_classification, "reviewed_approvals", lambda *_: iter(candidates))
     assert intake_category(None, None, "Breakwater Tunnel failed. Please transfer this ticket.") == "vpn_connectivity"
+
+
+@pytest.mark.parametrize("report,model,history,expected", [
+    ("Oriole VPN disconnects", "software_apps", None, "vpn_connectivity"),
+    ("Incorrect password in Outlook", "email_collaboration", None, "identity_access"),
+    ("Outlook crashes on launch", "identity_access", None, "software_apps"),
+    ("Hearth says something went wrong", "other_unknown", None, None),
+    ("Hearth says something went wrong", None, "email_collaboration", "email_collaboration"),
+    ("My inbox is empty", "software_apps", "vpn_connectivity", None),
+    ("My login works but launching Birch exits immediately", "software_apps", None, "software_apps"),
+    ("My VPN and email both fail", "software_apps", None, None),
+])
+def test_evidence_arbitration(report, model, history, expected):
+    from app.intake_classification import local_signal, arbitrate
+    assert arbitrate(local_signal([], [report]), history, model).category == expected

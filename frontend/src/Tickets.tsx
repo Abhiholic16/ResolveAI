@@ -261,6 +261,7 @@ type HistoricalMatch = {
 type InvestigationData = {
   state: string; handoff_message?: string; guidance?: (Citation & { supporting_citations?: CitationLink[] }) | null
   reason?: string; matches?: HistoricalMatch[]
+  classification?: { category: string; reason: string; confidence: string; step?: number; references?: string[] }[]
   decision_calls?: number; diagnostic_reads?: number
   handoff?: {
     confidence: { estimate: number | null; kind: 'uncalibrated_estimate' }
@@ -309,6 +310,17 @@ function Investigation({ session, ticket, staff }: { session: Session; ticket: T
         state === 'waiting_for_confirmation' ? 'Check the suggested steps and tell us what happened.' :
         state === 'waiting_for_clarification' ? 'Waiting for your reply below.' :
         state === 'completed' ? 'Investigation complete.' : label(result.state)}</p>
+      {staff && !!result.classification?.length && <div className="handoff-note">
+        <h3>Classification history</h3>
+        <ol>{result.classification.map((entry, index) => <li key={index}>
+          <strong>{entry.step === 2 ? 'Intake' : entry.step ? 'After clarification' : 'Engineer review'}</strong>
+          {' · '}{categories[entry.category as keyof typeof categories] ?? 'Unknown'} — {entry.confidence}
+          <p className="ticket-body">{entry.reason}</p>
+          {!!entry.references?.length && <p>Related tickets {entry.references.join(', ')}</p>}
+        </li>)}</ol>
+        {ticket.allowed_actions.includes('triage_override') &&
+          <p>Use Update triage to confirm or correct the category and verify priority.</p>}
+      </div>}
       {!staff && state === 'escalated' && <div className="handoff-note">
         <p>{result.handoff_message ?? 'The automated review could not provide a verified next step.'}</p>
         {ticket.status !== 'resolved' && ticket.status !== 'closed' && <p>Your ticket remains open. You can add details below and check this conversation for a reply.</p>}

@@ -17,7 +17,8 @@ from app.applicability import (
 from app.evidence import Citation, EvidenceScope, read_citation, search
 from app.human_waits import _event, open_wait
 from app.intake_classification import (
-    CATEGORY_ROUTES, SEMANTIC_INTAKE_PROMPT, SemanticIntake, intake_category, requests_human,
+    CATEGORY_ROUTES, SEMANTIC_INTAKE_PROMPT, SemanticIntake, requests_human,
+    arbitrate, history_matches, local_signal, record_category,
 )
 
 
@@ -183,11 +184,14 @@ def reserve_investigation(store, lease, sequence):
         semantic = db.execute(text("""
             SELECT semantic_intake_attempted, semantic_human_requested FROM workflow_runs WHERE id=:run
         """), lease.params).one()
-        if sequence == 2 and ticket["category"] is None and not semantic.semantic_intake_attempted:
-            category = intake_category(db, requester_scope(ticket), ticket["description"])
-            if category:
-                db.execute(text("UPDATE tickets SET category=:category WHERE id=:ticket"),
-                           lease.params | {"category": category})
+        if sequence == 2 or len(reports) > 1:
+            prior = db.scalar(text("SELECT classification_log FROM workflow_runs WHERE id=:run"), lease.params)
+            if not prior or sequence > prior[-1]["step"]:
+                reviewed = list(reviewed_approvals(db, requester_scope(ticket)))
+                local = local_signal(reviewed, reports or [ticket["description"]])
+                if not prior or (local.category and local.category != ticket["category"]
+                                 and (not ticket["category"] or local.strength == "strong")):
+                    record_category(db, lease, sequence, local, local)
         reason = None
         if urgent_report(ticket, reports):
             reason = "impact_unverified"
@@ -352,7 +356,7 @@ def choose_diagnostic(store, lease, provider, ticket):
     return DIAGNOSTIC_QUESTIONS[answer.question] if answer.question in ticket["diagnostic_choices"] else None
 
 
-def classify_synthetic_intake(store, lease, provider):
+def classify_synthetic_intake(store, lease, provider, embedding_model):
     # The synthetic-only flag keeps raw employee reports outside the normal
     # provider boundary. Mandatory local escalation never waits for Gemini.
     if not store.synthetic_semantic_intake or not hasattr(provider, "structured"):
@@ -367,7 +371,11 @@ def classify_synthetic_intake(store, lease, provider):
                      {"org": ticket["organization_id"]}) != "resolveai-demo":
             return
         try:
-            payload = SyntheticText(json.dumps({"report": report}))
+            local = local_signal(list(reviewed_approvals(db, requester_scope(ticket))), [report])
+            data = {"report": report}
+            if local.category:
+                data["local_domain_hint"] = local.category
+            payload = SyntheticText(json.dumps(data))
         except ProviderError:
             return
         reserved = db.scalar(text("""
@@ -377,10 +385,14 @@ def classify_synthetic_intake(store, lease, provider):
         """), lease.params)
         if not reserved:
             return
-        fallback = intake_category(db, requester_scope(ticket), report)
-        if fallback:
-            db.execute(text("UPDATE tickets SET category=coalesce(category,:category) WHERE id=:ticket"),
-                       lease.params | {"category": fallback})
+        has_history = local.strength != "strong" and history_matches(db, ticket, embedding_model)
+
+    vector = None
+    if has_history and store.budget_remaining(lease) > 21:
+        try:
+            vector = provider.embed(SyntheticText(report[:2500]), monotonic() + 10.5)
+        except ProviderError:
+            pass
 
     # The Gemini endpoint rejects transport deadlines shorter than ten seconds.
     # Fall back locally when the remaining workflow budget cannot accommodate one.
@@ -393,18 +405,24 @@ def classify_synthetic_intake(store, lease, provider):
             monotonic() + 10.5,
         )
     except ProviderError:
-        return
+        decision = None
     with store.fenced(lease, lock_policy=True) as db:
+        ticket = current_ticket(db, lease)
+        matches = history_matches(db, ticket, embedding_model, vector) if vector is not None else []
+        domains = {m["category"] for m in matches}
+        history = next(iter(domains)) if len(domains) == 1 else "conflict" if domains else None
+        model = decision.category if decision else None
+        local = local_signal(list(reviewed_approvals(db, requester_scope(ticket))), [report])
+        selected = arbitrate(local, history, model)
+        record_category(db, lease, 2, selected, local, model, matches)
         db.execute(text("""
             UPDATE workflow_runs SET semantic_human_requested=:human WHERE id=:run
-        """), lease.params | {"human": decision.employee_intent == "human_handoff"})
-        db.execute(text("UPDATE tickets SET category=:category WHERE id=:ticket"),
-                   lease.params | {"category": None if decision.category == "other_unknown" else decision.category})
+        """), lease.params | {"human": bool(decision and decision.employee_intent == "human_handoff")})
 
 
 def investigate(store, lease, provider, embedding_model, sequence):
     if sequence == 2:
-        classify_synthetic_intake(store, lease, provider)
+        classify_synthetic_intake(store, lease, provider, embedding_model)
     ticket, reserved = reserve_investigation(store, lease, sequence)
     if reserved == "committed":
         return sequence

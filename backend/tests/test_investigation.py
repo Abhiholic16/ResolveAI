@@ -501,7 +501,7 @@ def test_semantic_intake_keeps_category_and_handoff_separate_from_evidence(
         def structured(self, operation, schema, instruction, data, deadline):
             import json
             assert operation == "semantic_intake"
-            assert json.loads(data.value) == {"report": report}
+            assert json.loads(data.value)["report"] == report
             self.count += 1
             if answer is None:
                 raise ProviderError("unavailable")

@@ -88,3 +88,9 @@ Knowledge review is a separate `knowledge.review` grant. Viewing source-derived 
 ### Intake category and guidance eligibility
 
 The investigation worker records the reported support domain before deciding whether to clarify, provide guidance, or hand off. Current employee-visible service aliases can identify the domain without satisfying a procedure's requirements. Generic domain terms support unfamiliar services, and ambiguous reports remain unclassified. This step runs locally. Gemini continues to evaluate approved procedures and select bounded diagnostic questions under the existing provider policy.
+
+### Hybrid category evidence
+
+For FR-04–09, WF-01/02 and AC-05a/b, AC-06a/b and AC-07c, the worker records the intake category separately from later clarification decisions. A recognized service or distinct reported symptom can take precedence over a conflicting model answer. Evidence strength is qualitative. The category neither selects a procedure nor sets effective priority. The existing Update triage action verifies an engineer category alongside priority and an audited reason.
+
+Synthetic semantic intake can query previously confirmed manual-triage cases in the same organization. The worker checks the most recent engineer triage decision in the resolution cycle and the verifier’s current queue grant. A confirmed resolution alone is insufficient. It uses the symptom index, filters by current version and embedding model, and checks eligibility again after provider work. No historical prose goes to the classifier. The classifier has no authority to publish knowledge. Its structured intent can request the existing handoff. Strong category evidence does not remove the need to recognize an indirect request for a person.
