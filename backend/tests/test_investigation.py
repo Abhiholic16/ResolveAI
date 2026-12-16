@@ -518,3 +518,29 @@ def test_semantic_intake_keeps_category_and_handoff_separate_from_evidence(
             FROM tickets t JOIN workflow_runs r ON r.ticket_id=t.id WHERE r.id=:run
         """), lease.params).one() == (category, reason, calls)
     assert provider.count == calls
+
+
+def test_one_scoped_read_for_progressive_classification(investigation, monkeypatch):
+    from app import worker_investigation
+
+    http, worker, auth = investigation
+    path = submit(http, auth, "My email is unavailable.")
+    provider = ReviewedProvider("suggest")
+    lease = work(worker, provider)
+    wait = http.get(TICKETS + path).json()["active_wait"]
+    lookup = worker_investigation.reviewed_approvals
+    reads = []
+
+    def trace(db, scope):
+        reads.append(scope.audience)
+        return lookup(db, scope)
+
+    monkeypatch.setattr(worker_investigation, "reviewed_approvals", trace)
+    assert post(http, path + "/messages", {
+        "body": REPORT, "audience": "public", "wait_id": wait["id"],
+    }, auth).json()["advanced_wait"]
+    work(worker, provider)
+    assert reads == ["employee"]
+    with worker.engine.connect() as db:
+        log = db.scalar(text("SELECT classification_log FROM workflow_runs WHERE id=:run"), lease.params)
+    assert [entry["category"] for entry in log] == ["email_collaboration", "vpn_connectivity"]

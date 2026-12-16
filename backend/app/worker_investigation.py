@@ -184,14 +184,13 @@ def reserve_investigation(store, lease, sequence):
         semantic = db.execute(text("""
             SELECT semantic_intake_attempted, semantic_human_requested FROM workflow_runs WHERE id=:run
         """), lease.params).one()
-        if sequence == 2 or len(reports) > 1:
+        reviewed = None
+        if sequence == 2:
             prior = db.scalar(text("SELECT classification_log FROM workflow_runs WHERE id=:run"), lease.params)
-            if not prior or sequence > prior[-1]["step"]:
+            if not prior:
                 reviewed = list(reviewed_approvals(db, requester_scope(ticket)))
                 local = local_signal(reviewed, reports or [ticket["description"]])
-                if not prior or (local.category and local.category != ticket["category"]
-                                 and (not ticket["category"] or local.strength == "strong")):
-                    record_category(db, lease, sequence, local, local)
+                record_category(db, lease, sequence, local, local)
         reason = None
         if urgent_report(ticket, reports):
             reason = "impact_unverified"
@@ -209,7 +208,13 @@ def reserve_investigation(store, lease, sequence):
             if read_number is None:
                 reason = "retrieval_limit"
             else:
-                reviewed = list(reviewed_approvals(db, requester_scope(ticket)))
+                if reviewed is None:
+                    reviewed = list(reviewed_approvals(db, requester_scope(ticket)))
+                if sequence > 2 and len(reports) > 1:
+                    local = local_signal(reviewed, reports)
+                    if (local.category and local.category != ticket["category"]
+                            and (not ticket["category"] or local.strength == "strong")):
+                        record_category(db, lease, sequence, local, local)
                 asked = set(db.scalars(text("""
                     SELECT question FROM step_executions WHERE run_id = :run AND question IS NOT NULL
                 """), lease.params))
